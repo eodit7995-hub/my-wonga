@@ -14,7 +14,9 @@
     records: 'bnck_records_v1',
     settings: 'bnck_settings_v1',
     lock: 'bnck_lock_v1',
-    auth: 'bnck_auth_v1'
+    auth: 'bnck_auth_v1',
+    gas: 'bnck_gas_v1',
+    lastBackup: 'bnck_lastbackup_v1'
   };
   var DOW = ['일', '월', '화', '수', '목', '금', '토'];
   var SCAN_MS = 220;          // 인식 주기
@@ -1236,12 +1238,7 @@
         if (!data || !Array.isArray(data.members)) throw new Error('백업 파일 형식이 아니에요');
         askConfirm('백업 복원', '지금 기기에 있는 구성원·기록을 백업 파일 내용으로 바꿉니다.\n(' +
           '구성원 ' + data.members.length + '명 · 기록 ' + ((data.records || []).length) + '건)\n계속할까요?', function () {
-          state.members = data.members.filter(function (m) { return m && m.name && Array.isArray(m.descriptor); });
-          state.records = (data.records || []).filter(function (r) { return r && r.name && r.date; });
-          if (data.settings) state.settings = Object.assign(state.settings, data.settings);
-          saveMembers(); saveRecords(); saveSettings(); syncSettingsUI();
-          renderMembers(); renderToday(); renderRecords(); renderStorageInfo();
-          toast('백업을 복원했어요');
+          applyRestore(data);
         }, '복원');
       } catch (err) {
         toast('백업 파일을 읽지 못했어요: ' + (err.message || err), 'bad');
@@ -1258,6 +1255,143 @@
       toast('출퇴근 기록을 모두 지웠어요');
     }, '모두 지우기');
   });
+
+  /* 공통 복원 처리 */
+  function applyRestore(data) {
+    state.members = (data.members || []).filter(function (m) { return m && m.name && Array.isArray(m.descriptor); });
+    state.records = (data.records || []).filter(function (r) { return r && r.name && r.date; });
+    if (data.settings) state.settings = Object.assign(state.settings, data.settings);
+
+    // 새 기기(기본 비밀번호 상태)에서 복원할 때만 백업 시점 비밀번호를 가져옵니다.
+    if (data.lock && data.lock.h && lockCfg.isDefault) {
+      lockCfg = { h: data.lock.h, len: data.lock.len || 4, isDefault: !!data.lock.isDefault };
+      writeJSON(K.lock, lockCfg);
+      renderPinDots();
+      updatePinStatus();
+    }
+
+    saveMembers(); saveRecords(); saveSettings(); syncSettingsUI();
+    renderMembers(); renderToday(); renderRecords(); renderStorageInfo();
+    toast('백업을 복원했어요');
+  }
+
+  /* ---------------------------------------------------------
+     10-1. 구글 드라이브 백업 (Google Apps Script)
+     --------------------------------------------------------- */
+  var gasBusy = false;
+
+  function gasSavedUrl() {
+    try { return localStorage.getItem(K.gas) || ''; } catch (e) { return ''; }
+  }
+  function gasSetSavedUrl(u) {
+    try { localStorage.setItem(K.gas, u); } catch (e) {}
+  }
+  function gasValid(u) {
+    return /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_\-]+\/(exec|dev)/.test(u);
+  }
+  function gasMsg(text, kind) {
+    var el = $('#gasMsg');
+    el.textContent = text;
+    el.className = 'reg-msg' + (kind ? ' ' + kind : '');
+  }
+  function gasLastText() {
+    var t = null;
+    try { t = localStorage.getItem(K.lastBackup); } catch (e) {}
+    return t ? ('마지막 백업: ' + t) : '아직 백업한 적이 없어요.';
+  }
+  function backupPayload() {
+    return {
+      app: 'baeknyeon-checkin', version: 1, exportedAt: new Date().toISOString(),
+      members: state.members, records: state.records, settings: state.settings,
+      lock: { h: lockCfg.h, len: lockCfg.len, isDefault: !!lockCfg.isDefault }
+    };
+  }
+
+  function gasSetupUI() {
+    if ($('#gasUrl').value) return;
+    var u = gasSavedUrl();
+    if (u) $('#gasUrl').value = u;
+    gasMsg(gasLastText());
+  }
+
+  $('#btnGasSave').addEventListener('click', function () {
+    var u = $('#gasUrl').value.trim();
+    if (!gasValid(u)) {
+      gasMsg('Apps Script 웹 앱 URL(…/exec)을 정확히 붙여넣어 주세요.', 'bad');
+      return;
+    }
+    gasSetSavedUrl(u);
+    gasMsg('URL을 저장했어요. 이제 [☁️ 지금 백업]을 눌러 보세요.', 'ok');
+    toast('백업 주소를 저장했어요');
+  });
+
+  async function gasBackup() {
+    if (gasBusy) return;
+    var url = $('#gasUrl').value.trim();
+    if (!gasValid(url)) { gasMsg('Apps Script 웹 앱 URL(…/exec)을 넣고 [URL 저장]을 먼저 눌러 주세요.', 'bad'); return; }
+    gasSetSavedUrl(url);
+    gasBusy = true;
+    var btn = $('#btnGasBackup'), old = btn.textContent;
+    btn.disabled = true; btn.textContent = '☁️ 백업 중…';
+    gasMsg('구글 드라이브에 저장하는 중이에요…');
+    try {
+      var res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(backupPayload()),
+        redirect: 'follow'
+      });
+      var text = await res.text();
+      var j = null;
+      try { j = JSON.parse(text); } catch (e) {}
+      if (!j || j.ok !== true) throw new Error((j && j.error) || ('응답을 읽지 못했어요 (' + res.status + ')'));
+      var p = nowParts();
+      var stamp = p.date + ' ' + p.time;
+      try { localStorage.setItem(K.lastBackup, stamp); } catch (e) {}
+      gasMsg('백업 완료 · ' + stamp + ' · 구성원 ' + state.members.length + '명 · 기록 ' + state.records.length + '건', 'ok');
+      toast('구글 드라이브에 백업했어요');
+    } catch (err) {
+      console.error('[gas]', err);
+      gasMsg('백업 실패: ' + ((err && err.message) || err) + ' — URL과 배포 설정(모든 사용자)을 확인해 주세요.', 'bad');
+      toast('구글 드라이브 백업에 실패했어요', 'bad');
+    } finally {
+      gasBusy = false; btn.disabled = false; btn.textContent = old;
+    }
+  }
+
+  async function gasRestore() {
+    if (gasBusy) return;
+    var url = $('#gasUrl').value.trim();
+    if (!gasValid(url)) { gasMsg('Apps Script 웹 앱 URL(…/exec)을 넣고 [URL 저장]을 먼저 눌러 주세요.', 'bad'); return; }
+    gasSetSavedUrl(url);
+    gasBusy = true;
+    var btn = $('#btnGasRestore'), old = btn.textContent;
+    btn.disabled = true; btn.textContent = '☁️ 확인 중…';
+    gasMsg('구글 드라이브에서 백업을 가져오는 중이에요…');
+    try {
+      var res = await fetch(url + '?action=restore&t=' + Date.now(), { method: 'GET', redirect: 'follow' });
+      var text = await res.text();
+      var data = null;
+      try { data = JSON.parse(text); } catch (e) {}
+      if (!data || data.ok !== true || !Array.isArray(data.members)) {
+        throw new Error((data && data.error) || '백업 데이터를 읽지 못했어요');
+      }
+      gasMsg('백업 확인 · 구성원 ' + data.members.length + '명 · 기록 ' + ((data.records || []).length) + '건', 'ok');
+      askConfirm('구글 드라이브에서 복원', '이 기기의 구성원·기록·설정을 구글 드라이브 백업으로 바꿉니다.\n(' +
+        '구성원 ' + data.members.length + '명 · 기록 ' + ((data.records || []).length) + '건)\n계속할까요?', function () {
+        applyRestore(data);
+      }, '복원');
+    } catch (err) {
+      console.error('[gas]', err);
+      gasMsg('복원 실패: ' + ((err && err.message) || err) + ' — 백업이 있는지, URL이 맞는지 확인해 주세요.', 'bad');
+      toast('구글 드라이브 복원에 실패했어요', 'bad');
+    } finally {
+      gasBusy = false; btn.disabled = false; btn.textContent = old;
+    }
+  }
+
+  $('#btnGasBackup').addEventListener('click', gasBackup);
+  $('#btnGasRestore').addEventListener('click', gasRestore);
 
   /* ---------------------------------------------------------
      11. 접근 잠금 (관리자 비밀번호)
@@ -1533,6 +1667,7 @@
     renderToday();
     renderMembers();
     renderStorageInfo();
+    gasSetupUI();
     fillSelects();
     renderRecords();
     keepAwake();

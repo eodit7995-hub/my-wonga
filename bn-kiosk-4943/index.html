@@ -240,6 +240,38 @@
           </div>
         </div>
 
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2>☁️ 구글 드라이브 백업</h2>
+              <p class="card-sub">기기를 바꾸거나 브라우저를 정리해도 구글 드라이브에서 그대로 되살립니다.</p>
+            </div>
+          </div>
+
+          <label class="field gas-field">
+            <span>Google Apps Script 웹 앱 URL</span>
+            <input class="input" id="gasUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…………/exec">
+          </label>
+
+          <div class="btn-row gas-actions">
+            <button class="btn btn-ghost" id="btnGasSave" type="button">URL 저장</button>
+            <button class="btn btn-brand" id="btnGasBackup" type="button">☁️ 지금 백업</button>
+            <button class="btn btn-ghost" id="btnGasRestore" type="button">☁️ 복원</button>
+          </div>
+          <p class="reg-msg" id="gasMsg">아직 백업한 적이 없어요.</p>
+
+          <details class="gas-help">
+            <summary>처음 한 번만: 연결 방법 4단계</summary>
+            <ol>
+              <li><b>script.google.com</b> → 새 프로젝트 → <b>google-drive-backup.gs</b> 코드를 붙여넣고 저장</li>
+              <li><b>배포 → 새 배포 → 유형: 웹 앱</b> · 실행 계정 <b>나</b> · 액세스 <b>모든 사용자</b></li>
+              <li>권한 승인 후 나오는 <b>웹 앱 URL</b>(…/exec)을 위 칸에 붙여넣고 <b>[URL 저장]</b></li>
+              <li><b>[☁️ 지금 백업]</b>을 눌러 “백업 완료”가 뜨면 끝. 하루 한 번 누르면 됩니다.</li>
+            </ol>
+            <p class="gas-note">※ 코드와 자세한 안내는 README.md / google-drive-backup.gs 에 있습니다.</p>
+          </details>
+        </div>
+
       </div>
     </section>
 
