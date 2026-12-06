@@ -2109,8 +2109,8 @@
     showLock();
     toast('잠갔어요');
   }
-  $('#btnLock').addEventListener('click', lockNow);
-  $('#btnLockNow').addEventListener('click', lockNow);
+  var btnLockNow = $('#btnLockNow');
+  if (btnLockNow) btnLockNow.addEventListener('click', lockNow);
 
   /* 비밀번호 변경 */
   $('#btnChangePin').addEventListener('click', function () {
