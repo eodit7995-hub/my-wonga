@@ -140,5 +140,7 @@
 - 저장: `localStorage` 키 — 구성원 `bnck_members_v1`, 기록 `bnck_records_v1`,
   설정 `bnck_settings_v1`, 잠금 `bnck_lock_v1`, 이 기기 인증 `bnck_auth_v1`.
 - 카메라: `getUserMedia` 전면 카메라, HTTPS 필수(GitHub Pages).
+- `index.html`은 `app.js`·`styles.css`를 `?v=날짜` 로 불러옵니다. 파일을 고칠 때마다 `?v=` 값을 바꿔 주세요.
+  (값을 그대로 두면 태블릿이 예전 파일을 계속 써서 화면과 코드가 어긋나 앱이 멈출 수 있습니다.)
 - 이 폴더를 다른 곳에 올릴 때는 **HTTP(S) 서버**로 열어야 합니다. 파일을 더블클릭해 `file://`로 열면
   브라우저가 모델 파일 읽기를 막아 얼굴 인식이 동작하지 않습니다.
