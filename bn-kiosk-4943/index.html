@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no, maximum-scale=1">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#0f6b57">
+<meta name="description" content="백년식당 얼굴인식 출퇴근 키오스크">
+<title>백년식당 출퇴근 · 얼굴인식 키오스크</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%230f6b57'/%3E%3Ccircle cx='32' cy='25' r='9' fill='%23fff'/%3E%3Cpath d='M15 55c0-9 7.6-16 17-16s17 7 17 16z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 64 64"><circle cx="32" cy="24" r="10" fill="currentColor"/><path d="M12 58c0-11 9-20 20-20s20 9 20 20z" fill="currentColor"/></svg>
+      </div>
+      <div class="brand-txt">
+        <strong>백년식당 출퇴근</strong>
+        <span>얼굴인식 키오스크</span>
+      </div>
+    </div>
+
+    <div class="clock" aria-live="off">
+      <div class="clock-time" id="clockTime">--:--</div>
+      <div class="clock-date" id="clockDate">----년 --월 --일</div>
+    </div>
+
+    <div class="top-actions">
+      <button class="status-chip" id="modelChip" type="button" title="AI 모델 상태">
+        <i class="dot"></i><span id="modelChipTxt">준비 중…</span>
+      </button>
+      <button class="icon-btn" id="btnSound" type="button" title="효과음" aria-label="효과음 켜기/끄기">🔔</button>
+      <button class="icon-btn" id="btnFull" type="button" title="전체화면" aria-label="전체화면">⛶</button>
+      <button class="icon-btn" id="btnLock" type="button" title="잠그기" aria-label="화면 잠그기">🔒</button>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="화면 선택">
+    <button class="tab is-active" type="button" data-view="kiosk" role="tab" aria-selected="true">
+      <span class="tab-ico">👤</span><span>출퇴근</span>
+    </button>
+    <button class="tab" type="button" data-view="records" role="tab" aria-selected="false">
+      <span class="tab-ico">📊</span><span>기록 보기</span>
+    </button>
+    <button class="tab" type="button" data-view="members" role="tab" aria-selected="false">
+      <span class="tab-ico">👥</span><span>구성원 관리</span>
+    </button>
+  </nav>
+
+  <main class="main">
+
+    <!-- ================= 출퇴근 키오스크 ================= -->
+    <section class="view is-active" id="view-kiosk" role="tabpanel" aria-label="출퇴근">
+      <div class="kiosk">
+
+        <div class="cam-card">
+          <div class="cam-stage" id="camStage">
+            <video id="video" playsinline muted autoplay></video>
+
+            <div class="face-guide" id="faceGuide" aria-hidden="true">
+              <div class="oval"></div>
+            </div>
+
+            <div class="cam-placeholder" id="camPlaceholder" hidden>
+              <div class="ph-ico">📷</div>
+              <p class="ph-title">카메라를 켜는 중이에요</p>
+              <p class="ph-sub" id="camPlaceholderMsg">잠시만 기다려 주세요.</p>
+              <button class="btn btn-brand" id="btnCamRetry" type="button" hidden>카메라 다시 켜기</button>
+            </div>
+
+            <div class="scan-badge" id="scanBadge" hidden>
+              <span class="spin"></span>
+              <span id="scanBadgeTxt">얼굴을 확인하는 중…</span>
+              <button class="scan-cancel" id="btnScanCancel" type="button">그만</button>
+            </div>
+
+            <div class="cam-hint" id="camHint">얼굴을 화면 가운데에 맞춰 주세요</div>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button class="act act-in" id="btnIn" type="button">
+            <svg class="act-ico" viewBox="0 0 48 48" aria-hidden="true">
+              <circle cx="24" cy="24" r="23" fill="rgba(255,255,255,.16)"/>
+              <circle cx="24" cy="24" r="17" fill="currentColor" opacity=".22"/>
+              <path d="M24 11v13m0 0l-6.5-6.5M24 24l6.5-6.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M13 31h22" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/>
+            </svg>
+            <span class="act-label">출근</span>
+            <span class="act-sub">누르면 얼굴 인식</span>
+          </button>
+
+          <button class="act act-out" id="btnOut" type="button">
+            <svg class="act-ico" viewBox="0 0 48 48" aria-hidden="true">
+              <circle cx="24" cy="24" r="23" fill="rgba(255,255,255,.16)"/>
+              <circle cx="24" cy="24" r="17" fill="currentColor" opacity=".22"/>
+              <path d="M24 13v13m0 0l-6.5-6.5M24 26l6.5-6.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M13 33h22" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/>
+            </svg>
+            <span class="act-label">퇴근</span>
+            <span class="act-sub">누르면 얼굴 인식</span>
+          </button>
+        </div>
+
+        <div class="today-card">
+          <div class="today-head">
+            <strong>오늘 기록</strong>
+            <span id="todayDate">—</span>
+          </div>
+          <div class="today-strip" id="todayStrip"><span class="empty-mini">아직 오늘 기록이 없어요</span></div>
+          <div class="setup-banner" id="setupBanner" hidden>
+            <span>아직 등록된 구성원이 없어요. 이름과 얼굴을 먼저 등록해 주세요.</span>
+            <button class="btn btn-brand btn-sm" id="btnGoMembers" type="button">구성원 등록</button>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ================= 기록 보기 ================= -->
+    <section class="view" id="view-records" role="tabpanel" aria-label="기록 보기">
+      <div class="panel-stack">
+
+        <div class="card toolbar">
+          <div class="toolbar-row">
+            <label class="field-inline">
+              <span>연도</span>
+              <select id="selYear" class="select"></select>
+            </label>
+            <label class="field-inline">
+              <span>월</span>
+              <select id="selMonth" class="select"></select>
+            </label>
+            <div class="seg" role="group" aria-label="보기 방식">
+              <button class="seg-btn is-active" type="button" data-rview="person">직원별</button>
+              <button class="seg-btn" type="button" data-rview="day">일자별</button>
+            </div>
+            <div class="spacer"></div>
+            <button class="btn btn-brand" id="btnCsv" type="button">
+              <span aria-hidden="true">⬇</span> 엑셀(CSV) 저장
+            </button>
+          </div>
+        </div>
+
+        <div class="stat-row" id="statRow"></div>
+
+        <div class="card" id="recordsBody"></div>
+
+        <p class="note">※ 기록은 이 태블릿(브라우저)에 저장됩니다. 기기를 바꾸거나 브라우저 데이터를 지우면 사라지니, 가끔 <b>구성원 관리 → 전체 백업</b>으로 파일을 받아 두세요.</p>
+      </div>
+    </section>
+
+    <!-- ================= 구성원 관리 ================= -->
+    <section class="view" id="view-members" role="tabpanel" aria-label="구성원 관리">
+      <div class="panel-stack">
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2>구성원 얼굴 등록</h2>
+              <p class="card-sub">이름을 적고 얼굴을 촬영하면 출퇴근 인식 대상이 됩니다.</p>
+            </div>
+          </div>
+          <div class="add-row">
+            <input class="input" id="inpName" type="text" placeholder="이름 (예: 김철수)" autocomplete="off" maxlength="20" inputmode="text">
+            <button class="btn btn-brand" id="btnRegister" type="button">📷 얼굴 등록하기</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2>등록된 구성원 <span class="count-pill" id="memberCount">0명</span></h2>
+              <p class="card-sub">얼굴을 다시 찍으면 같은 이름의 구성원이 새 얼굴로 바뀝니다.</p>
+            </div>
+          </div>
+          <div class="member-grid" id="memberGrid"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><div><h2>설정</h2><p class="card-sub">인식이 너무 엄격하거나 헷갈릴 때 조절하세요.</p></div></div>
+
+          <div class="setting-row">
+            <div class="setting-label">
+              <strong>인식 민감도</strong>
+              <span>현재 <b id="thVal">0.50</b> · 낮을수록 엄격(다른 사람과 덜 헷갈림), 높을수록 잘 알아봄</span>
+            </div>
+            <input class="range" id="thRange" type="range" min="0.35" max="0.65" step="0.01" value="0.50">
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-label">
+              <strong>성공 효과음</strong>
+              <span>출퇴근이 기록될 때 딩동 소리를 냅니다.</span>
+            </div>
+            <label class="switch"><input type="checkbox" id="chkSound" checked><span class="slider"></span></label>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-label">
+              <strong>데이터 백업 / 복원</strong>
+              <span>구성원 얼굴과 모든 출퇴근 기록을 파일 하나로 보관합니다.</span>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-ghost" id="btnBackup" type="button">⬇ 전체 백업</button>
+              <button class="btn btn-ghost" id="btnRestore" type="button">⬆ 백업 복원</button>
+              <input type="file" id="fileRestore" accept="application/json,.json" hidden>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-label">
+              <strong>접근 비밀번호</strong>
+              <span id="pinStatus">기본 비밀번호 사용 중</span>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-ghost" id="btnChangePin" type="button">비밀번호 변경</button>
+              <button class="btn btn-ghost" id="btnLockNow" type="button">🔒 지금 잠그기</button>
+            </div>
+          </div>
+
+          <div class="setting-row danger-row">
+            <div class="setting-label">
+              <strong>출퇴근 기록 전체 삭제</strong>
+              <span id="storageInfo">구성원과 기록은 이 기기에만 저장됩니다.</span>
+            </div>
+            <button class="btn btn-danger-ghost" id="btnClearRecords" type="button">기록 모두 지우기</button>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<!-- ================= 결과 오버레이 ================= -->
+<div class="overlay" id="resultOverlay" hidden>
+  <div class="result-card" id="resultCard">
+    <div class="result-ico ok" id="resultIco">✓</div>
+    <div class="result-name" id="resultName">홍길동님</div>
+    <div class="result-type" id="resultType">출근 완료</div>
+    <div class="result-time" id="resultTime">2026-12-06 15:25</div>
+    <button class="btn btn-ghost" id="resultClose" type="button">닫기</button>
+  </div>
+</div>
+
+<!-- ================= 토스트 ================= -->
+<div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
+
+<!-- ================= 얼굴 등록 모달 ================= -->
+<div class="overlay" id="regOverlay" hidden>
+  <div class="modal reg-modal">
+    <div class="modal-head">
+      <h3 id="regTitle">얼굴 등록</h3>
+      <button class="icon-btn" id="regClose" type="button" aria-label="닫기">✕</button>
+    </div>
+
+    <div class="modal-body">
+      <div class="reg-stage" id="regStage">
+        <video id="regVideo" playsinline muted autoplay></video>
+        <div class="face-guide sm" id="regGuide"><div class="oval"></div></div>
+        <div class="reg-placeholder" id="regPlaceholder" hidden>
+          <div class="ph-ico">📷</div>
+          <p class="ph-title">카메라를 켜는 중이에요</p>
+          <p class="ph-sub" id="regPlaceholderMsg">잠시만 기다려 주세요.</p>
+        </div>
+        <div class="countdown" id="countdown" hidden>3</div>
+        <img class="reg-shot" id="regShot" alt="촬영한 얼굴" hidden>
+      </div>
+
+      <div class="reg-fields">
+        <label class="field">
+          <span>이름</span>
+          <input class="input" id="regName" type="text" placeholder="이름을 입력하세요" maxlength="20" autocomplete="off">
+        </label>
+        <p class="reg-msg" id="regMsg">얼굴을 타원 안에 맞추고 <b>촬영</b>을 눌러 주세요.</p>
+        <div class="reg-actions">
+          <button class="btn btn-ghost btn-sm" id="btnRegFile" type="button">📁 사진 파일로 등록</button>
+          <input type="file" id="regFile" accept="image/*" hidden>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-foot">
+      <button class="btn btn-ghost" id="regCancel" type="button">취소</button>
+      <button class="btn btn-ghost" id="regRetake" type="button" hidden>다시 촬영</button>
+      <button class="btn btn-brand" id="regShoot" type="button">📷 촬영</button>
+      <button class="btn btn-brand" id="regSave" type="button" hidden>등록하기</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 확인 모달 ================= -->
+<div class="overlay" id="confirmOverlay" hidden>
+  <div class="modal confirm-modal">
+    <h3 id="confirmTitle">확인</h3>
+    <p id="confirmMsg">계속할까요?</p>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" id="confirmNo" type="button">취소</button>
+      <button class="btn btn-danger" id="confirmYes" type="button">확인</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 잠금 화면 ================= -->
+<div class="lock-screen" id="lockScreen" hidden>
+  <div class="lock-card">
+    <div class="lock-mark">
+      <svg viewBox="0 0 64 64"><circle cx="32" cy="24" r="10" fill="currentColor"/><path d="M12 58c0-11 9-20 20-20s20 9 20 20z" fill="currentColor"/></svg>
+    </div>
+    <h1>백년식당 출퇴근</h1>
+    <p class="lock-sub" id="lockSub">관리자 비밀번호를 입력하세요</p>
+
+    <div class="pin-dots" id="pinDots"></div>
+    <p class="lock-msg" id="lockMsg">&nbsp;</p>
+
+    <div class="keypad" id="keypad">
+      <button type="button" data-key="1">1</button>
+      <button type="button" data-key="2">2</button>
+      <button type="button" data-key="3">3</button>
+      <button type="button" data-key="4">4</button>
+      <button type="button" data-key="5">5</button>
+      <button type="button" data-key="6">6</button>
+      <button type="button" data-key="7">7</button>
+      <button type="button" data-key="8">8</button>
+      <button type="button" data-key="9">9</button>
+      <button type="button" class="key-sub" data-key="clear">비움</button>
+      <button type="button" data-key="0">0</button>
+      <button type="button" class="key-sub" data-key="back" aria-label="지우기">⌫</button>
+    </div>
+
+    <p class="lock-foot">매장 관리자만 사용하는 기기입니다</p>
+  </div>
+</div>
+
+<!-- ================= 비밀번호 변경 ================= -->
+<div class="overlay" id="pinOverlay" hidden>
+  <div class="modal pin-modal">
+    <div class="modal-head">
+      <h3>접근 비밀번호 변경</h3>
+      <button class="icon-btn" id="pinClose" type="button" aria-label="닫기">✕</button>
+    </div>
+    <div class="modal-body pin-body">
+      <label class="field"><span>현재 비밀번호</span>
+        <input class="input" id="pinCur" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></label>
+      <label class="field"><span>새 비밀번호 (숫자 4~6자리)</span>
+        <input class="input" id="pinNew" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></label>
+      <label class="field"><span>새 비밀번호 한 번 더</span>
+        <input class="input" id="pinNew2" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></label>
+      <p class="reg-msg" id="pinMsg">잊으면 들어올 수 없으니, 매장에서 정한 숫자로 바꿔 두세요.</p>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" id="pinCancel" type="button">취소</button>
+      <button class="btn btn-brand" id="pinSave" type="button">변경</button>
+    </div>
+  </div>
+</div>
+
+<script src="vendor/face-api.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

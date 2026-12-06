@@ -1,0 +1,1340 @@
+/* =========================================================
+   백년식당 출퇴근 키오스크
+   - 얼굴 등록(특징점 저장) / 출근·퇴근 인식 / 월별 조회·CSV
+   - 데이터: 브라우저 localStorage (기기 안에만 저장)
+   ========================================================= */
+(function () {
+  'use strict';
+
+  /* ---------------------------------------------------------
+     0. 저장소 · 상태
+     --------------------------------------------------------- */
+  var K = {
+    members: 'bnck_members_v1',
+    records: 'bnck_records_v1',
+    settings: 'bnck_settings_v1',
+    lock: 'bnck_lock_v1',
+    auth: 'bnck_auth_v1'
+  };
+  var DOW = ['일', '월', '화', '수', '목', '금', '토'];
+  var SCAN_MS = 220;          // 인식 주기
+  var SCAN_TIMEOUT = 22000;   // 인식 제한 시간
+  var DUP_WINDOW = 120000;    // 같은 구분 중복 방지(2분)
+
+  function readJSON(key, fb) {
+    try { var v = localStorage.getItem(key); return v ? JSON.parse(v) : fb; } catch (e) { return fb; }
+  }
+  function writeJSON(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); return true; }
+    catch (e) {
+      console.error(e);
+      toast('저장 공간이 부족해요. 전체 백업 후 오래된 기록을 정리해 주세요.', 'bad');
+      return false;
+    }
+  }
+
+  var state = {
+    members: (readJSON(K.members, []) || []).filter(function (m) {
+      return m && m.name && Array.isArray(m.descriptor) && m.descriptor.length === 128;
+    }),
+    records: (readJSON(K.records, []) || []).filter(function (r) {
+      return r && r.name && r.date && (r.type === 'in' || r.type === 'out');
+    }),
+    settings: Object.assign({ threshold: 0.5, sound: true, inputSize: 416 }, readJSON(K.settings, {}) || {}),
+    modelReady: false,
+    modelLoading: false,
+    cameraReady: false,
+    stream: null,
+    mode: 'idle',
+    scanType: null,
+    scanToken: 0,
+    rview: 'person',
+    reg: { descriptor: null, thumb: null, name: '', busy: false, editing: null }
+  };
+
+  function saveMembers() { writeJSON(K.members, state.members); }
+  function saveRecords() { writeJSON(K.records, state.records); }
+  function saveSettings() { writeJSON(K.settings, state.settings); }
+
+  /* ---------------------------------------------------------
+     1. 잡동사니
+     --------------------------------------------------------- */
+  function $(s, r) { return (r || document).querySelector(s); }
+  function pad2(n) { return String(n).padStart(2, '0'); }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function nowParts() {
+    var d = new Date();
+    return {
+      y: d.getFullYear(), m: d.getMonth() + 1, d: d.getDate(),
+      hh: d.getHours(), mm: d.getMinutes(), dow: d.getDay(), ts: d.getTime(),
+      date: d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()),
+      time: pad2(d.getHours()) + ':' + pad2(d.getMinutes())
+    };
+  }
+  function area(b) { return b ? b.width * b.height : 0; }
+  function fmtMinutes(min) {
+    if (min == null) return null;
+    var h = Math.floor(min / 60), m = min % 60;
+    return m ? h + '시간 ' + m + '분' : h + '시간';
+  }
+  function fmtMinutesShort(min) {
+    if (min == null) return '';
+    return Math.floor(min / 60) + ':' + pad2(min % 60);
+  }
+
+  var toastWrap = $('#toastWrap');
+  function toast(msg, kind) {
+    if (!toastWrap) return;
+    var t = document.createElement('div');
+    t.className = 'toast' + (kind === 'bad' ? ' bad' : '');
+    t.textContent = msg;
+    toastWrap.appendChild(t);
+    setTimeout(function () {
+      t.style.transition = 'opacity .25s, transform .25s';
+      t.style.opacity = '0';
+      t.style.transform = 'translateY(6px)';
+      setTimeout(function () { t.remove(); }, 260);
+    }, 2600);
+  }
+
+  /* 확인 모달 */
+  var confirmCb = null;
+  function askConfirm(title, msg, onYes, yesLabel) {
+    $('#confirmTitle').textContent = title;
+    $('#confirmMsg').textContent = msg;
+    $('#confirmYes').textContent = yesLabel || '확인';
+    confirmCb = onYes;
+    $('#confirmOverlay').hidden = false;
+  }
+  $('#confirmNo').addEventListener('click', function () { $('#confirmOverlay').hidden = true; confirmCb = null; });
+  $('#confirmYes').addEventListener('click', function () {
+    $('#confirmOverlay').hidden = true;
+    var cb = confirmCb; confirmCb = null;
+    if (cb) cb();
+  });
+
+  /* ---------------------------------------------------------
+     2. 시계 · 화면 전환
+     --------------------------------------------------------- */
+  function tickClock() {
+    var p = nowParts();
+    $('#clockTime').textContent = p.time;
+    $('#clockDate').textContent = p.y + '년 ' + p.m + '월 ' + p.d + '일 (' + DOW[p.dow] + ')';
+    $('#todayDate').textContent = p.m + '월 ' + p.d + '일 (' + DOW[p.dow] + ')';
+  }
+
+  function switchView(name) {
+    if (state.mode === 'scan') stopScan(true);
+    document.querySelectorAll('.tab').forEach(function (t) {
+      var on = t.dataset.view === name;
+      t.classList.toggle('is-active', on);
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    document.querySelectorAll('.view').forEach(function (v) {
+      v.classList.toggle('is-active', v.id === 'view-' + name);
+    });
+    if (name === 'records') renderRecords();
+    if (name === 'members') { renderMembers(); renderStorageInfo(); }
+    if (name === 'kiosk') { renderToday(); startCamera(); }
+  }
+  document.querySelectorAll('.tab').forEach(function (t) {
+    t.addEventListener('click', function () { switchView(t.dataset.view); });
+  });
+  $('#btnGoMembers').addEventListener('click', function () { switchView('members'); $('#inpName').focus(); });
+
+  /* ---------------------------------------------------------
+     3. AI 모델
+     --------------------------------------------------------- */
+  function setChip(kind, text) {
+    var chip = $('#modelChip');
+    chip.className = 'status-chip' + (kind ? ' is-' + kind : '');
+    $('#modelChipTxt').textContent = text;
+  }
+  $('#modelChip').addEventListener('click', function () {
+    if ($('#modelChip').classList.contains('is-error')) initModels();
+  });
+
+  async function initModels() {
+    if (state.modelLoading || state.modelReady) return;
+    state.modelLoading = true;
+    setChip('loading', 'AI 모델 준비 중…');
+    try {
+      if (!window.faceapi) throw new Error('face-api 스크립트를 불러오지 못했어요 (vendor/face-api.js)');
+
+      if (faceapi.tf) {
+        var backendOk = false;
+        try { backendOk = await faceapi.tf.setBackend('webgl'); } catch (e) { console.warn('webgl backend', e); }
+        if (!backendOk) {
+          try { await faceapi.tf.setBackend('cpu'); } catch (e) { console.warn('cpu backend', e); }
+        }
+        try { await faceapi.tf.ready(); } catch (e) { console.warn('tf.ready', e); }
+      }
+
+      var base = new URL('models/', document.baseURI).href;
+      await Promise.all([
+        faceapi.nets.tinyFaceDetector.loadFromUri(base),
+        faceapi.nets.faceLandmark68TinyNet.loadFromUri(base),
+        faceapi.nets.faceRecognitionNet.loadFromUri(base)
+      ]);
+
+      // 워밍업(첫 인식 지연 방지)
+      try {
+        var warm = document.createElement('canvas');
+        warm.width = 128; warm.height = 128;
+        var g = warm.getContext('2d');
+        g.fillStyle = '#8a8a8a'; g.fillRect(0, 0, 128, 128);
+        await faceapi.detectAllFaces(warm, new faceapi.TinyFaceDetectorOptions({ inputSize: 160 }))
+          .withFaceLandmarks(true).withFaceDescriptors();
+      } catch (e) { console.warn('warmup', e); }
+
+      state.modelReady = true;
+      setChip('ready', 'AI 인식 준비 완료');
+    } catch (e) {
+      console.error('[model]', e);
+      setChip('error', '모델 로딩 실패 · 눌러서 재시도');
+      toast('얼굴 인식 모델을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.', 'bad');
+    } finally {
+      state.modelLoading = false;
+      renderToday();
+    }
+  }
+
+  function detOptions(inputSize, scoreThreshold) {
+    return new faceapi.TinyFaceDetectorOptions({
+      inputSize: inputSize || state.settings.inputSize,
+      scoreThreshold: scoreThreshold || 0.45
+    });
+  }
+
+  /* 얼굴 검출 + 랜드마크 + 128차원 특징 벡터 */
+  async function detectFaces(input, inputSize, scoreThreshold) {
+    return faceapi.detectAllFaces(input, detOptions(inputSize, scoreThreshold))
+      .withFaceLandmarks(true)
+      .withFaceDescriptors();
+  }
+
+  function normalizeDescriptor(arr) {
+    var n = 0, i;
+    for (i = 0; i < arr.length; i++) n += arr[i] * arr[i];
+    n = Math.sqrt(n) || 1;
+    var out = new Array(arr.length);
+    for (i = 0; i < arr.length; i++) out[i] = arr[i] / n;
+    return out;
+  }
+  function avgDescriptor(list) {
+    var out = new Array(128).fill(0), i, j;
+    for (i = 0; i < list.length; i++) for (j = 0; j < 128; j++) out[j] += list[i][j];
+    for (j = 0; j < 128; j++) out[j] /= list.length;
+    return normalizeDescriptor(out);
+  }
+
+  /* 등록된 구성원 중 가장 가까운 사람 */
+  function bestMatch(faces) {
+    var best = null;
+    for (var i = 0; i < faces.length; i++) {
+      var d = normalizeDescriptor(Array.prototype.slice.call(faces[i].descriptor));
+      for (var j = 0; j < state.members.length; j++) {
+        var m = state.members[j];
+        var dist = faceapi.euclideanDistance(d, m.descriptor);
+        if (!best || dist < best.distance) best = { member: m, distance: dist, face: faces[i] };
+      }
+    }
+    return best;
+  }
+
+  /* ---------------------------------------------------------
+     4. 카메라
+     --------------------------------------------------------- */
+  var video = $('#video');
+
+  function showCamProblem(title, msg) {
+    var ph = $('#camPlaceholder');
+    ph.hidden = false;
+    ph.querySelector('.ph-title').textContent = title;
+    $('#camPlaceholderMsg').textContent = msg;
+    $('#btnCamRetry').hidden = false;
+    state.cameraReady = false;
+  }
+  function hideCamPlaceholder() {
+    $('#camPlaceholder').hidden = true;
+    $('#btnCamRetry').hidden = true;
+  }
+  $('#btnCamRetry').addEventListener('click', function () {
+    $('#camPlaceholderMsg').textContent = '카메라를 다시 켜는 중이에요…';
+    $('#btnCamRetry').hidden = true;
+    startCamera();
+  });
+
+  async function startCamera() {
+    if (state.cameraReady && state.stream && state.stream.active) return true;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showCamProblem('카메라를 사용할 수 없어요', '안드로이드 크롬(Chrome)에서 이 주소를 다시 열어 주세요.');
+      return false;
+    }
+    $('#camPlaceholderMsg').textContent = '잠시만 기다려 주세요.';
+    try {
+      var stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 960 } }
+      });
+      state.stream = stream;
+      video.srcObject = stream;
+      try { await video.play(); } catch (e) { /* 자동재생 차단 시 아래 안내 */ }
+      state.cameraReady = true;
+      hideCamPlaceholder();
+      setHint('얼굴을 화면 가운데에 맞춰 주세요');
+      var regVideo = $('#regVideo');
+      if (!$('#regOverlay').hidden && !state.reg.thumb) {
+        regVideo.srcObject = stream;
+        regVideo.play().catch(function () {});
+        $('#regPlaceholder').hidden = true;
+      }
+      return true;
+    } catch (err) {
+      console.warn('[camera]', err);
+      var n = err && err.name;
+      if (n === 'NotAllowedError' || n === 'SecurityError') {
+        showCamProblem('카메라 권한이 꺼져 있어요', '주소창 오른쪽 ⋮ → 설정 → 카메라 → 허용으로 바꾼 뒤 [카메라 다시 켜고] 눌러 주세요.');
+      } else if (n === 'NotFoundError' || n === 'OverconstrainedError') {
+        showCamProblem('카메라를 찾지 못했어요', '이 기기에 전면 카메라가 있는지 확인해 주세요.');
+      } else if (n === 'NotReadableError') {
+        showCamProblem('카메라가 다른 앱에서 사용 중이에요', '다른 앱을 닫고 [카메라 다시 켜기]를 눌러 주세요.');
+      } else {
+        showCamProblem('카메라를 켜지 못했어요', String((err && err.message) || err));
+      }
+      return false;
+    }
+  }
+
+  function stopCamera() {
+    try {
+      if (state.stream) state.stream.getTracks().forEach(function (t) { t.stop(); });
+    } catch (e) { /* noop */ }
+    state.stream = null;
+    state.cameraReady = false;
+    try { video.srcObject = null; } catch (e) { /* noop */ }
+    var rv = $('#regVideo');
+    try { rv.pause(); rv.srcObject = null; } catch (e) { /* noop */ }
+  }
+
+  function setHint(text, warn) {
+    var h = $('#camHint');
+    h.textContent = text;
+    h.classList.toggle('warn', !!warn);
+  }
+
+  /* ---------------------------------------------------------
+     5. 소리
+     --------------------------------------------------------- */
+  var actx = null;
+  function audioCtx() {
+    if (!actx) {
+      try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; }
+    }
+    if (actx.state === 'suspended') actx.resume().catch(function () {});
+    return actx;
+  }
+  function tone(ctx, freq, start, dur, type, vol) {
+    var o = ctx.createOscillator(), g = ctx.createGain(), t0 = ctx.currentTime + start;
+    o.type = type || 'sine';
+    o.frequency.setValueAtTime(freq, t0);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol || 0.18, t0 + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(ctx.destination);
+    o.start(t0); o.stop(t0 + dur + 0.03);
+  }
+  function playDing() {
+    if (!state.settings.sound) return;
+    var ctx = audioCtx(); if (!ctx) return;
+    tone(ctx, 1046.5, 0, 0.55, 'sine', 0.22);
+    tone(ctx, 1568.0, 0.005, 0.35, 'sine', 0.08);
+    tone(ctx, 784.0, 0.17, 0.7, 'sine', 0.2);
+  }
+  function playBuzz() {
+    if (!state.settings.sound) return;
+    var ctx = audioCtx(); if (!ctx) return;
+    tone(ctx, 320, 0, 0.14, 'square', 0.09);
+    tone(ctx, 240, 0.16, 0.22, 'square', 0.09);
+  }
+
+  /* ---------------------------------------------------------
+     6. 기록
+     --------------------------------------------------------- */
+  function addRecord(member, type) {
+    var p = nowParts();
+    // 같은 사람이 같은 구분을 2분 안에 다시 찍은 경우 중복 저장하지 않음
+    var last = null;
+    for (var i = state.records.length - 1; i >= 0; i--) {
+      var r = state.records[i];
+      if (r.memberId === member.id && r.type === type) { last = r; break; }
+    }
+    if (last && last.date === p.date && (p.ts - last.ts) < DUP_WINDOW) {
+      return { dup: true, record: last };
+    }
+    var rec = {
+      id: uid(), memberId: member.id, name: member.name, type: type,
+      y: p.y, m: p.m, d: p.d, date: p.date, time: p.time,
+      hh: p.hh, mm: p.mm, dow: p.dow, ts: p.ts
+    };
+    state.records.push(rec);
+    saveRecords();
+    return { dup: false, record: rec };
+  }
+
+  /* ---------------------------------------------------------
+     7. 출퇴근 인식 흐름
+     --------------------------------------------------------- */
+  function setActionEnabled(on) {
+    $('#btnIn').disabled = !on;
+    $('#btnOut').disabled = !on;
+  }
+
+  async function startScan(type) {
+    if (state.mode !== 'idle') return;
+    if (state.members.length === 0) {
+      toast('먼저 구성원 관리에서 이름과 얼굴을 등록해 주세요.', 'bad');
+      return;
+    }
+    if (!state.modelReady) {
+      toast(state.modelLoading ? 'AI 모델을 불러오는 중이에요. 10초만 기다려 주세요.' : 'AI 모델이 준비되지 않았어요. 위쪽 상태를 눌러 다시 시도해 주세요.', 'bad');
+      return;
+    }
+    if (!state.cameraReady) {
+      var ok = await startCamera();
+      if (!ok) { toast('카메라를 켤 수 없어요. 화면의 안내를 확인해 주세요.', 'bad'); return; }
+    }
+
+    state.mode = 'scan';
+    state.scanType = type;
+    var token = ++state.scanToken;
+
+    $('#scanBadgeTxt').textContent = (type === 'in' ? '출근' : '퇴근') + ' 얼굴을 확인하는 중…';
+    $('#scanBadge').hidden = false;
+    $('#camStage').classList.add('scanning');
+    setHint('얼굴을 화면 가운데에 맞춰 주세요');
+    setActionEnabled(false);
+    audioCtx(); // 사용자 제스처에서 오디오 활성화
+
+    var deadline = Date.now() + SCAN_TIMEOUT;
+    var unmatched = 0;
+
+    while (Date.now() < deadline && token === state.scanToken) {
+      var faces = [];
+      try {
+        faces = await detectFaces(video, state.settings.inputSize, 0.45);
+      } catch (e) {
+        console.warn('[scan]', e);
+      }
+      if (token !== state.scanToken) return;
+
+      if (!faces.length) {
+        unmatched = 0;
+        setHint('얼굴을 화면 가운데에 맞춰 주세요');
+      } else {
+        var best = bestMatch(faces);
+        if (best && best.distance <= state.settings.threshold) {
+          finishScan(best.member, best.distance);
+          return;
+        }
+        unmatched++;
+        if (unmatched >= 4) {
+          setHint('등록된 얼굴이 아니에요 · 구성원 관리에서 등록하세요', true);
+        } else {
+          setHint('조금 더 가까이, 정면으로 봐 주세요');
+        }
+      }
+      await sleep(SCAN_MS);
+    }
+
+    if (token === state.scanToken) {
+      stopScan(true);
+      playBuzz();
+      showResultBox({
+        kind: 'bad', icon: '!', name: '다시 한 번',
+        type: '얼굴을 알아보지 못했어요',
+        time: '밝은 곳에서 정면을 바라보고 다시 눌러 주세요'
+      });
+    }
+  }
+
+  function stopScan(keepHint) {
+    state.scanToken++;
+    state.mode = 'idle';
+    state.scanType = null;
+    $('#scanBadge').hidden = true;
+    $('#camStage').classList.remove('scanning');
+    setActionEnabled(true);
+    if (!keepHint) setHint('얼굴을 화면 가운데에 맞춰 주세요');
+  }
+
+  function finishScan(member, distance) {
+    var type = state.scanType;
+    var res = addRecord(member, type);
+    stopScan(true);
+    setHint((member.name) + '님 확인됐어요');
+
+    var rec = res.record;
+    if (res.dup) {
+      toast(member.name + '님 ' + (type === 'in' ? '출근' : '퇴근') + '은 ' + rec.time + '에 이미 기록했어요');
+    } else {
+      playDing();
+    }
+    showResultBox({
+      kind: res.dup ? 'info' : (type === 'in' ? 'ok' : 'out'),
+      icon: res.dup ? 'i' : '✓',
+      name: member.name + '님',
+      type: res.dup ? ((type === 'in' ? '출근' : '퇴근') + '은 이미 기록됨') : ((type === 'in' ? '출근' : '퇴근') + ' 완료!'),
+      time: rec.date + ' ' + rec.time
+    });
+    renderToday();
+    renderRecordsIfVisible();
+    if (navigator.vibrate) { try { navigator.vibrate(res.dup ? 30 : [40, 60, 40]); } catch (e) {} }
+    console.log('[match]', member.name, distance.toFixed(3));
+  }
+
+  /* 결과 오버레이 */
+  var resultTimer = null;
+  function showResultBox(o) {
+    var overlay = $('#resultOverlay');
+    $('#resultIco').className = 'result-ico ' + (o.kind || 'ok');
+    $('#resultIco').textContent = o.icon || '✓';
+    $('#resultName').textContent = o.name;
+    $('#resultType').textContent = o.type;
+    $('#resultTime').textContent = o.time;
+    overlay.hidden = false;
+    clearTimeout(resultTimer);
+    resultTimer = setTimeout(closeResult, o.kind === 'bad' ? 4200 : 3400);
+  }
+  function closeResult() {
+    clearTimeout(resultTimer);
+    $('#resultOverlay').hidden = true;
+    if (state.mode === 'idle') setHint('얼굴을 화면 가운데에 맞춰 주세요');
+  }
+  $('#resultClose').addEventListener('click', closeResult);
+  $('#resultOverlay').addEventListener('click', function (e) {
+    if (e.target === $('#resultOverlay')) closeResult();
+  });
+  $('#btnScanCancel').addEventListener('click', function () {
+    stopScan();
+    setHint('취소했어요');
+  });
+  $('#btnIn').addEventListener('click', function () { startScan('in'); });
+  $('#btnOut').addEventListener('click', function () { startScan('out'); });
+
+  /* 오늘 기록 */
+  function renderToday() {
+    var strip = $('#todayStrip');
+    var p = nowParts();
+    var todays = state.records.filter(function (r) { return r.date === p.date; })
+      .sort(function (a, b) { return b.ts - a.ts; });
+    if (!todays.length) {
+      strip.innerHTML = '<span class="empty-mini">아직 오늘 기록이 없어요</span>';
+    } else {
+      strip.innerHTML = todays.map(function (r) {
+        return '<span class="chip ' + r.type + '"><span class="k">' + (r.type === 'in' ? '출' : '퇴') + '</span>' +
+          '<b>' + esc(r.name) + '</b><span class="t">' + r.time + '</span></span>';
+      }).join('');
+    }
+    $('#setupBanner').hidden = state.members.length > 0;
+  }
+
+  /* ---------------------------------------------------------
+     8. 기록 보기
+     --------------------------------------------------------- */
+  function monthRecords(y, m) {
+    return state.records.filter(function (r) { return r.y === y && r.m === m; })
+      .sort(function (a, b) { return a.ts - b.ts; });
+  }
+
+  /* 날짜+사람 단위로 출근/퇴근 묶기 */
+  function dayRows(y, m) {
+    var map = new Map();
+    monthRecords(y, m).forEach(function (r) {
+      var key = r.date + '|' + (r.memberId || r.name);
+      var row = map.get(key);
+      if (!row) {
+        row = { key: key, y: r.y, m: r.m, d: r.d, date: r.date, dow: r.dow, name: r.name, memberId: r.memberId, inRec: null, outRec: null, inT: null, outT: null, ts: r.ts };
+        map.set(key, row);
+      }
+      var t = r.hh * 60 + r.mm;
+      if (r.type === 'in') {
+        if (row.inT === null || t < row.inT) { row.inT = t; row.inRec = r; }
+      } else {
+        if (row.outT === null || t > row.outT) { row.outT = t; row.outRec = r; }
+      }
+    });
+    return Array.from(map.values()).sort(function (a, b) {
+      return a.d - b.d || a.name.localeCompare(b.name, 'ko');
+    });
+  }
+
+  function workMinutes(row) {
+    if (row.inT === null || row.outT === null) return null;
+    var d = row.outT - row.inT;
+    if (d < 0) d += 1440;
+    return d;
+  }
+
+  function memberThumb(memberId, name) {
+    var m = state.members.find(function (x) { return x.id === memberId || x.name === name; });
+    return m && m.thumb ? m.thumb : '';
+  }
+  function avatarHtml(memberId, name) {
+    var th = memberThumb(memberId, name);
+    if (th) return '<span class="avatar"><img src="' + th + '" alt=""></span>';
+    return '<span class="avatar">' + esc(String(name).slice(0, 1)) + '</span>';
+  }
+
+  function fillSelects() {
+    var selY = $('#selYear'), selM = $('#selMonth');
+    var years = {};
+    state.records.forEach(function (r) { years[r.y] = 1; });
+    years[nowParts().y] = 1;
+    var ys = Object.keys(years).map(Number).sort(function (a, b) { return b - a; });
+    var keepY = selY.value ? Number(selY.value) : nowParts().y;
+    var keepM = selM.value ? Number(selM.value) : nowParts().m;
+    selY.innerHTML = ys.map(function (y) { return '<option value="' + y + '">' + y + '년</option>'; }).join('');
+    selM.innerHTML = Array.from({ length: 12 }, function (_, i) {
+      return '<option value="' + (i + 1) + '">' + (i + 1) + '월</option>';
+    }).join('');
+    selY.value = ys.indexOf(keepY) >= 0 ? keepY : ys[0];
+    selM.value = keepM;
+  }
+
+  function renderRecords() {
+    fillSelects();
+    var y = Number($('#selYear').value) || nowParts().y;
+    var m = Number($('#selMonth').value) || nowParts().m;
+    var rows = dayRows(y, m);
+
+    var people = {};
+    var totalMin = 0, workedDays = 0, minSum = 0, cntMin = 0;
+    rows.forEach(function (r) {
+      people[r.memberId || r.name] = 1;
+      if (r.inT !== null) workedDays++;
+      var w = workMinutes(r);
+      if (w != null) { totalMin += w; minSum += w; cntMin++; }
+    });
+    var peopleCount = Object.keys(people).length;
+
+    var avgMin = cntMin ? Math.round(minSum / cntMin) : 0;
+    $('#statRow').innerHTML = [
+      stat('근무 인원', peopleCount, '명'),
+      stat('출근 일수', workedDays, '일'),
+      stat('총 근무시간', Math.floor(totalMin / 60), '시간 ' + pad2(totalMin % 60) + '분'),
+      stat('일 평균 근무', Math.floor(avgMin / 60), '시간 ' + pad2(avgMin % 60) + '분')
+    ].join('');
+
+    var body = $('#recordsBody');
+    if (!rows.length) {
+      body.innerHTML = '<div class="empty-state"><div class="ico">🗓️</div><p>' + y + '년 ' + m + '월에는 아직 출퇴근 기록이 없어요.</p></div>';
+      return;
+    }
+
+    if (state.rview === 'day') {
+      var byDate = {};
+      rows.forEach(function (r) { (byDate[r.date] = byDate[r.date] || []).push(r); });
+      body.innerHTML = Object.keys(byDate).map(function (date) {
+        var list = byDate[date];
+        var d = list[0];
+        return '<div class="person-block">' +
+          '<div class="person-head"><div class="nm">' + d.m + '월 ' + d.d + '일</div>' +
+          '<div class="meta">' + DOW[d.dow] + '요일 · ' + list.length + '명</div></div>' +
+          '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>이름</th><th>출근</th><th>퇴근</th><th>근무</th></tr></thead><tbody>' +
+          list.map(function (r) {
+            var w = workMinutes(r);
+            return '<tr><td>' + esc(r.name) + '</td>' +
+              '<td class="num ' + (r.inT === null ? 't-none' : 't-in') + '">' + (r.inT === null ? '—' : r.inRec.time) + '</td>' +
+              '<td class="num ' + (r.outT === null ? 't-none' : 't-out') + '">' + (r.outT === null ? '—' : r.outRec.time) + '</td>' +
+              '<td class="num">' + (w == null ? '—' : fmtMinutes(w)) + '</td></tr>';
+          }).join('') +
+          '</tbody></table></div></div>';
+      }).join('');
+    } else {
+      var groups = {};
+      rows.forEach(function (r) {
+        var k = r.memberId || r.name;
+        (groups[k] = groups[k] || { name: r.name, memberId: r.memberId, rows: [] }).rows.push(r);
+      });
+      var keys = Object.keys(groups).sort(function (a, b) { return groups[a].name.localeCompare(groups[b].name, 'ko'); });
+      body.innerHTML = keys.map(function (k) {
+        var g = groups[k];
+        var days = g.rows.filter(function (r) { return r.inT !== null; }).length;
+        var tot = g.rows.reduce(function (s, r) { var w = workMinutes(r); return s + (w || 0); }, 0);
+        return '<div class="person-block">' +
+          '<div class="person-head">' + avatarHtml(g.memberId, g.name) +
+          '<div class="nm">' + esc(g.name) + '</div>' +
+          '<div class="meta">출근 <b>' + days + '일</b> · 합계 <b>' + (tot ? fmtMinutes(tot) : '0시간') + '</b></div></div>' +
+          '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>일자</th><th>요일</th><th>출근</th><th>퇴근</th><th>근무</th></tr></thead><tbody>' +
+          g.rows.map(function (r) {
+            var w = workMinutes(r);
+            return '<tr><td class="num">' + pad2(r.m) + '/' + pad2(r.d) + '</td>' +
+              '<td>' + DOW[r.dow] + '</td>' +
+              '<td class="num ' + (r.inT === null ? 't-none' : 't-in') + '">' + (r.inT === null ? '—' : r.inRec.time) + '</td>' +
+              '<td class="num ' + (r.outT === null ? 't-none' : 't-out') + '">' + (r.outT === null ? '미퇴근' : r.outRec.time) + '</td>' +
+              '<td class="num">' + (w == null ? '—' : fmtMinutes(w)) + '</td></tr>';
+          }).join('') +
+          '</tbody></table></div></div>';
+      }).join('');
+    }
+  }
+
+  function stat(label, val, unit) {
+    return '<div class="stat"><div class="lbl">' + label + '</div><div class="val">' + val + '<small>' + unit + '</small></div></div>';
+  }
+
+  function renderRecordsIfVisible() {
+    if ($('#view-records').classList.contains('is-active')) renderRecords();
+  }
+
+  $('#selYear').addEventListener('change', renderRecords);
+  $('#selMonth').addEventListener('change', renderRecords);
+  document.querySelectorAll('.seg-btn').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.seg-btn').forEach(function (x) { x.classList.remove('is-active'); });
+      b.classList.add('is-active');
+      state.rview = b.dataset.rview;
+      renderRecords();
+    });
+  });
+
+  /* CSV (UTF-8 BOM 포함) */
+  function csvCell(v) {
+    var s = String(v == null ? '' : v);
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+  function buildCSV(y, m) {
+    var rows = dayRows(y, m);
+    var lines = ['연,월,일,요일,이름,출근,퇴근,근무시간'];
+    rows.forEach(function (r) {
+      var w = workMinutes(r);
+      lines.push([
+        r.y, r.m, pad2(r.d), DOW[r.dow], csvCell(r.name),
+        r.inT === null ? '' : r.inRec.time,
+        r.outT === null ? '' : r.outRec.time,
+        w == null ? '' : fmtMinutes(w)
+      ].join(','));
+    });
+    return '\ufeff' + lines.join('\r\n') + '\r\n';
+  }
+  function download(filename, text, mime) {
+    var blob = new Blob([text], { type: (mime || 'text/plain') + ';charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 1500);
+  }
+  $('#btnCsv').addEventListener('click', function () {
+    var y = Number($('#selYear').value) || nowParts().y;
+    var m = Number($('#selMonth').value) || nowParts().m;
+    var rows = dayRows(y, m);
+    if (!rows.length) { toast('내보낼 기록이 없어요.', 'bad'); return; }
+    var csv = buildCSV(y, m);
+    download('백년식당_출퇴근_' + y + '-' + pad2(m) + '.csv', csv, 'text/csv');
+    toast(y + '년 ' + m + '월 기록 ' + rows.length + '줄을 내려받았어요');
+  });
+
+  /* ---------------------------------------------------------
+     9. 구성원 관리
+     --------------------------------------------------------- */
+  function renderMembers() {
+    $('#memberCount').textContent = state.members.length + '명';
+    var grid = $('#memberGrid');
+    if (!state.members.length) {
+      grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1"><div class="ico">🙂</div><p>등록된 구성원이 없어요. 위에서 이름과 얼굴을 등록해 주세요.</p></div>';
+      return;
+    }
+    grid.innerHTML = state.members.slice().sort(function (a, b) {
+      return a.name.localeCompare(b.name, 'ko');
+    }).map(function (m) {
+      var dt = m.updated || m.created;
+      var d = dt ? new Date(dt) : null;
+      var dstr = d ? (d.getFullYear() + '.' + pad2(d.getMonth() + 1) + '.' + pad2(d.getDate())) : '';
+      return '<div class="member" data-id="' + m.id + '">' +
+        (m.thumb ? '<span class="avatar"><img src="' + m.thumb + '" alt=""></span>' : '<span class="avatar">' + esc(m.name.slice(0, 1)) + '</span>') +
+        '<div class="info"><div class="nm">' + esc(m.name) + '</div><div class="dt">등록 ' + dstr + '</div></div>' +
+        '<div class="mini-actions">' +
+        '<button class="mini-btn" data-act="retake" title="얼굴 다시 등록">🔄</button>' +
+        '<button class="mini-btn" data-act="del" title="삭제">🗑️</button>' +
+        '</div></div>';
+    }).join('');
+  }
+
+  $('#memberGrid').addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    var card = btn.closest('.member');
+    var m = state.members.find(function (x) { return x.id === card.dataset.id; });
+    if (!m) return;
+    if (btn.dataset.act === 'retake') {
+      regOpen(m);
+    } else if (btn.dataset.act === 'del') {
+      askConfirm('구성원 삭제', m.name + '님을 목록에서 삭제할까요?\n지금까지의 출퇴근 기록은 그대로 남습니다.', function () {
+        state.members = state.members.filter(function (x) { return x.id !== m.id; });
+        saveMembers(); renderMembers(); renderToday(); renderStorageInfo();
+        toast(m.name + '님을 삭제했어요');
+      }, '삭제');
+    }
+  });
+
+  function renderStorageInfo() {
+    var bytes = 0;
+    try {
+      bytes = (localStorage.getItem(K.members) || '').length + (localStorage.getItem(K.records) || '').length;
+    } catch (e) {}
+    $('#storageInfo').textContent = '구성원 ' + state.members.length + '명 · 기록 ' + state.records.length + '건 · 약 ' + Math.round(bytes / 1024) + 'KB';
+  }
+
+  /* ---------------- 얼굴 등록 모달 ---------------- */
+  var regVideo = $('#regVideo');
+
+  function setRegMsg(html, kind) {
+    var el = $('#regMsg');
+    el.innerHTML = html;
+    el.className = 'reg-msg' + (kind ? ' ' + kind : '');
+  }
+  function show(el, on) { el.hidden = !on; }
+
+  function regOpen(member) {
+    state.reg = { descriptor: null, thumb: null, name: member ? member.name : '', busy: false, editing: member || null };
+    $('#regTitle').textContent = member ? member.name + '님 얼굴 다시 등록' : '얼굴 등록';
+    $('#regName').value = state.reg.name;
+    $('#regShot').hidden = true;
+    $('#regShot').removeAttribute('src');
+    regVideo.style.display = '';
+    $('#countdown').hidden = true;
+    show($('#regShoot'), true);
+    show($('#regSave'), false);
+    show($('#regRetake'), false);
+    $('#regShoot').disabled = false;
+    setRegMsg('얼굴을 타원 안에 맞추고 <b>촬영</b>을 눌러 주세요.');
+    $('#regOverlay').hidden = false;
+
+    if (state.stream && state.stream.active) {
+      regVideo.srcObject = state.stream;
+      regVideo.play().catch(function () {});
+      $('#regPlaceholder').hidden = true;
+    } else {
+      $('#regPlaceholder').hidden = false;
+      $('#regPlaceholderMsg').textContent = '잠시만 기다려 주세요.';
+      startCamera().then(function (ok) {
+        if (ok) {
+          regVideo.srcObject = state.stream;
+          regVideo.play().catch(function () {});
+          $('#regPlaceholder').hidden = true;
+        } else {
+          $('#regPlaceholderMsg').textContent = '카메라를 켜지 못했어요. [사진 파일로 등록]을 사용해 주세요.';
+        }
+      });
+    }
+    setTimeout(function () { $('#regName').focus(); }, 120);
+  }
+  function regClose() {
+    $('#regOverlay').hidden = true;
+    regVideo.pause();
+    regVideo.srcObject = null;
+    state.reg.descriptor = null;
+    state.reg.thumb = null;
+  }
+
+  $('#btnRegister').addEventListener('click', function () {
+    var name = $('#inpName').value.trim();
+    regOpen(null);
+    if (name) $('#regName').value = name;
+  });
+  $('#regClose').addEventListener('click', regClose);
+  $('#regCancel').addEventListener('click', regClose);
+  $('#regOverlay').addEventListener('click', function (e) { if (e.target === $('#regOverlay')) regClose(); });
+
+  $('#regRetake').addEventListener('click', function () {
+    state.reg.descriptor = null;
+    state.reg.thumb = null;
+    $('#regShot').hidden = true;
+    regVideo.style.display = '';
+    if (state.stream) { regVideo.srcObject = state.stream; regVideo.play().catch(function () {}); $('#regPlaceholder').hidden = true; }
+    show($('#regShoot'), true); show($('#regSave'), false); show($('#regRetake'), false);
+    setRegMsg('다시 찍어 볼게요. 얼굴을 타원 안에 맞추고 <b>촬영</b>을 눌러 주세요.');
+  });
+
+  async function regShootFace() {
+    if (state.reg.busy) return;
+    var name = $('#regName').value.trim();
+    if (!name) { setRegMsg('이름을 먼저 입력해 주세요.', 'bad'); $('#regName').focus(); return; }
+    if (!state.modelReady) { setRegMsg('AI 모델을 아직 불러오는 중이에요. 잠시 후 다시 시도해 주세요.', 'bad'); return; }
+    if (!state.cameraReady) {
+      var ok = await startCamera();
+      if (!ok) { setRegMsg('카메라를 켜지 못했어요. [사진 파일로 등록]을 사용해 주세요.', 'bad'); return; }
+    }
+
+    state.reg.busy = true;
+    $('#regShoot').disabled = true;
+    try {
+      var cd = $('#countdown');
+      cd.hidden = false;
+      for (var i = 3; i > 0; i--) {
+        cd.textContent = String(i);
+        await sleep(620);
+      }
+      cd.hidden = true;
+      setRegMsg('얼굴을 확인하는 중…');
+
+      var samples = [], best = null;
+      for (var s = 0; s < 3; s++) {
+        var faces = await detectFaces(regVideo, 512, 0.5);
+        if (faces.length) {
+          faces.sort(function (a, b) { return area(b.detection.box) - area(a.detection.box); });
+          var f = faces[0];
+          samples.push(Array.prototype.slice.call(f.descriptor));
+          if (!best || f.detection.score > best.score) best = { score: f.detection.score, box: f.detection.box };
+        }
+        await sleep(240);
+      }
+      if (!samples.length) {
+        setRegMsg('얼굴을 찾지 못했어요. 밝은 곳에서 얼굴을 타원 안에 맞춰 주세요.', 'bad');
+        return;
+      }
+      state.reg.descriptor = samples.length > 1 ? avgDescriptor(samples) : normalizeDescriptor(samples[0]);
+      state.reg.thumb = makeThumb(regVideo, best.box);
+      state.reg.name = name;
+
+      var shot = $('#regShot');
+      shot.src = state.reg.thumb;
+      shot.hidden = false;
+      regVideo.style.display = 'none';
+      show($('#regShoot'), false);
+      show($('#regSave'), true);
+      show($('#regRetake'), true);
+      setRegMsg((samples.length > 1 ? samples.length + '장 중 얼굴을 확인했어요. ' : '') + '이 얼굴로 등록할까요?', 'ok');
+    } catch (e) {
+      console.error('[reg]', e);
+      setRegMsg('사진을 처리하지 못했어요: ' + esc((e && e.message) || e), 'bad');
+    } finally {
+      state.reg.busy = false;
+      $('#regShoot').disabled = false;
+      $('#countdown').hidden = true;
+    }
+  }
+  $('#regShoot').addEventListener('click', regShootFace);
+
+  function makeThumb(input, box) {
+    var vw = input.videoWidth || input.naturalWidth || input.width || 0;
+    var vh = input.videoHeight || input.naturalHeight || input.height || 0;
+    var size = 200;
+    var c = document.createElement('canvas');
+    c.width = size; c.height = size;
+    var g = c.getContext('2d');
+    if (!vw || !vh || !box) return '';
+    var side = Math.min(Math.max(box.width, box.height) * 1.6, vw, vh);
+    var cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+    var sx = Math.min(Math.max(cx - side / 2, 0), Math.max(vw - side, 0));
+    var sy = Math.min(Math.max(cy - side / 2, 0), Math.max(vh - side, 0));
+    try { g.drawImage(input, sx, sy, side, side, 0, 0, size, size); } catch (e) { return ''; }
+    return c.toDataURL('image/jpeg', 0.82);
+  }
+
+  function regSave() {
+    var name = ($('#regName').value.trim() || state.reg.name || '').trim();
+    if (!name) { setRegMsg('이름을 입력해 주세요.', 'bad'); return; }
+    if (!state.reg.descriptor || state.reg.descriptor.length !== 128) {
+      setRegMsg('얼굴 정보가 없어요. 다시 촬영해 주세요.', 'bad'); return;
+    }
+    var existing = state.members.find(function (m) { return m.name === name; });
+    var normalized = state.reg.descriptor.map(function (v) { return Math.round(v * 1e6) / 1e6; });
+    if (existing) {
+      existing.descriptor = normalized;
+      existing.thumb = state.reg.thumb;
+      existing.updated = Date.now();
+      toast(name + '님 얼굴을 새로 등록했어요');
+    } else {
+      state.members.push({
+        id: uid(), name: name, descriptor: normalized,
+        thumb: state.reg.thumb, created: Date.now()
+      });
+      toast(name + '님을 등록했어요');
+    }
+    saveMembers();
+    $('#inpName').value = '';
+    regClose();
+    renderMembers(); renderToday(); renderStorageInfo(); renderRecordsIfVisible();
+  }
+  $('#regSave').addEventListener('click', regSave);
+
+  /* 사진 파일로 등록 */
+  $('#btnRegFile').addEventListener('click', function () { $('#regFile').click(); });
+  $('#regFile').addEventListener('change', async function (e) {
+    var file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!state.modelReady) { setRegMsg('AI 모델을 아직 불러오는 중이에요. 잠시 후 다시 시도해 주세요.', 'bad'); return; }
+    var name = $('#regName').value.trim();
+    if (!name) { setRegMsg('이름을 먼저 입력해 주세요.', 'bad'); return; }
+    setRegMsg('사진에서 얼굴을 찾는 중…');
+    try {
+      var img = await loadImageFile(file);
+      var faces = await detectFaces(img, 640, 0.5);
+      if (!faces.length) { setRegMsg('사진에서 얼굴을 찾지 못했어요. 얼굴이 크게 나온 사진을 골라 주세요.', 'bad'); return; }
+      faces.sort(function (a, b) { return area(b.detection.box) - area(a.detection.box); });
+      var f = faces[0];
+      state.reg.descriptor = normalizeDescriptor(Array.prototype.slice.call(f.descriptor));
+      state.reg.thumb = makeThumb(img, f.detection.box);
+      state.reg.name = name;
+      var shot = $('#regShot');
+      shot.src = state.reg.thumb || img.src;
+      shot.hidden = false;
+      regVideo.style.display = 'none';
+      show($('#regShoot'), false); show($('#regSave'), true); show($('#regRetake'), true);
+      setRegMsg('사진에서 얼굴을 찾았어요. 이 얼굴로 등록할까요?', 'ok');
+    } catch (err) {
+      console.error(err);
+      setRegMsg('사진을 열지 못했어요: ' + esc((err && err.message) || err), 'bad');
+    }
+  });
+
+  function loadImageFile(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () { resolve(img); };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('이미지를 읽을 수 없어요')); };
+      img.src = url;
+    });
+  }
+
+  /* ---------------------------------------------------------
+     10. 설정 · 백업
+     --------------------------------------------------------- */
+  function syncSettingsUI() {
+    $('#thRange').value = state.settings.threshold;
+    $('#thVal').textContent = Number(state.settings.threshold).toFixed(2);
+    $('#chkSound').checked = !!state.settings.sound;
+    $('#btnSound').classList.toggle('is-off', !state.settings.sound);
+    $('#btnSound').textContent = state.settings.sound ? '🔔' : '🔕';
+  }
+  $('#thRange').addEventListener('input', function () {
+    state.settings.threshold = Number(this.value);
+    $('#thVal').textContent = state.settings.threshold.toFixed(2);
+    saveSettings();
+  });
+  $('#chkSound').addEventListener('change', function () {
+    state.settings.sound = this.checked;
+    saveSettings(); syncSettingsUI();
+    if (this.checked) playDing();
+  });
+  $('#btnSound').addEventListener('click', function () {
+    state.settings.sound = !state.settings.sound;
+    saveSettings(); syncSettingsUI();
+    if (state.settings.sound) playDing();
+  });
+
+  $('#btnFull').addEventListener('click', function () {
+    if (!document.fullscreenElement) {
+      (document.documentElement.requestFullscreen || function () {}).call(document.documentElement);
+    } else {
+      document.exitFullscreen().catch(function () {});
+    }
+  });
+
+  $('#btnBackup').addEventListener('click', function () {
+    var data = {
+      app: 'baeknyeon-checkin', version: 1, exportedAt: new Date().toISOString(),
+      members: state.members, records: state.records, settings: state.settings
+    };
+    var p = nowParts();
+    download('백년식당_출퇴근_백업_' + p.date + '.json', JSON.stringify(data), 'application/json');
+    toast('백업 파일을 내려받았어요. 잘 보관해 주세요.');
+  });
+
+  $('#btnRestore').addEventListener('click', function () { $('#fileRestore').click(); });
+  $('#fileRestore').addEventListener('change', function (e) {
+    var file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      try {
+        var data = JSON.parse(String(reader.result));
+        if (!data || !Array.isArray(data.members)) throw new Error('백업 파일 형식이 아니에요');
+        askConfirm('백업 복원', '지금 기기에 있는 구성원·기록을 백업 파일 내용으로 바꿉니다.\n(' +
+          '구성원 ' + data.members.length + '명 · 기록 ' + ((data.records || []).length) + '건)\n계속할까요?', function () {
+          state.members = data.members.filter(function (m) { return m && m.name && Array.isArray(m.descriptor); });
+          state.records = (data.records || []).filter(function (r) { return r && r.name && r.date; });
+          if (data.settings) state.settings = Object.assign(state.settings, data.settings);
+          saveMembers(); saveRecords(); saveSettings(); syncSettingsUI();
+          renderMembers(); renderToday(); renderRecords(); renderStorageInfo();
+          toast('백업을 복원했어요');
+        }, '복원');
+      } catch (err) {
+        toast('백업 파일을 읽지 못했어요: ' + (err.message || err), 'bad');
+      }
+    };
+    reader.readAsText(file);
+  });
+
+  $('#btnClearRecords').addEventListener('click', function () {
+    if (!state.records.length) { toast('지울 기록이 없어요.'); return; }
+    askConfirm('기록 전체 삭제', '출퇴근 기록 ' + state.records.length + '건을 모두 지웁니다.\n되돌릴 수 없으니 먼저 백업해 두세요. 계속할까요?', function () {
+      state.records = [];
+      saveRecords(); renderToday(); renderRecords(); renderStorageInfo();
+      toast('출퇴근 기록을 모두 지웠어요');
+    }, '모두 지우기');
+  });
+
+  /* ---------------------------------------------------------
+     11. 접근 잠금 (관리자 비밀번호)
+     --------------------------------------------------------- */
+  var DEFAULT_PIN = '4943';
+  var lockCfg = { h: '', len: 4, isDefault: true };
+  var pinBuf = '';
+  var failCount = 0;
+  var lockUntil = 0;
+  var lockTimerId = null;
+
+  async function hashPin(pin) {
+    var text = 'bnck::' + pin;
+    try {
+      var d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+      var b = new Uint8Array(d), out = '', i;
+      for (i = 0; i < b.length; i++) out += b[i].toString(16).padStart(2, '0');
+      return out;
+    } catch (e) {
+      // HTTPS/crypto가 없는 환경을 위한 최소 처리
+      var h = 0;
+      for (var j = 0; j < text.length; j++) h = ((h << 5) - h + text.charCodeAt(j)) | 0;
+      return 'x' + (h >>> 0).toString(16);
+    }
+  }
+
+  function renderPinDots() {
+    var html = '', i;
+    for (i = 0; i < lockCfg.len; i++) html += '<i class="' + (i < pinBuf.length ? 'on' : '') + '"></i>';
+    $('#pinDots').innerHTML = html;
+  }
+  function lockMsg(text, bad) {
+    var el = $('#lockMsg');
+    el.textContent = text || '\u00a0';
+    el.className = 'lock-msg' + (bad ? ' bad' : '');
+  }
+  function updatePinStatus() {
+    var el = $('#pinStatus');
+    if (!el) return;
+    el.innerHTML = lockCfg.isDefault
+      ? '기본 비밀번호 <b>' + DEFAULT_PIN + '</b> 사용 중 · 다른 사람이 쓰지 못하게 꼭 바꿔 두세요'
+      : '설정한 비밀번호 사용 중 (' + lockCfg.len + '자리)';
+  }
+
+  async function initLock() {
+    var saved = readJSON(K.lock, null);
+    if (!saved || !saved.h) {
+      saved = { h: await hashPin(DEFAULT_PIN), len: DEFAULT_PIN.length, isDefault: true };
+      writeJSON(K.lock, saved);
+    }
+    lockCfg = saved;
+    renderPinDots();
+    updatePinStatus();
+    var authed = false;
+    try { authed = localStorage.getItem(K.auth) === '1'; } catch (e) { authed = false; }
+    if (authed) return true;
+    showLock();
+    return false;
+  }
+
+  function showLock() {
+    try { stopScan(true); } catch (e) {}
+    try { closeResult(); } catch (e) {}
+    if (!$('#regOverlay').hidden) regClose();
+    if (!$('#pinOverlay').hidden) $('#pinOverlay').hidden = true;
+    stopCamera();
+    pinBuf = '';
+    renderPinDots();
+    $('#lockSub').textContent = '관리자 비밀번호 ' + lockCfg.len + '자리를 입력하세요';
+    lockMsg(lockCfg.isDefault ? '기본 비밀번호를 입력하면 열립니다' : '관리자 비밀번호를 입력하세요');
+    $('#lockScreen').hidden = false;
+  }
+
+  function hideLock(startCam) {
+    $('#lockScreen').hidden = true;
+    if (startCam && $('#view-kiosk').classList.contains('is-active')) startCamera();
+  }
+
+  async function submitPin() {
+    if (Date.now() < lockUntil || pinBuf.length !== lockCfg.len) return;
+    var h = await hashPin(pinBuf);
+    if (h === lockCfg.h) {
+      failCount = 0;
+      pinBuf = '';
+      renderPinDots();
+      lockMsg('\u00a0');
+      try { localStorage.setItem(K.auth, '1'); } catch (e) {}
+      hideLock(true);
+      playDing();
+      toast('열렸어요. 오늘도 잘 부탁합니다.');
+      return;
+    }
+    failCount++;
+    pinBuf = '';
+    renderPinDots();
+    playBuzz();
+    var dots = $('#pinDots');
+    dots.classList.add('shake');
+    setTimeout(function () { dots.classList.remove('shake'); }, 460);
+    if (failCount >= 5) {
+      failCount = 0;
+      lockUntil = Date.now() + 30000;
+      countdownLock();
+    } else {
+      lockMsg('비밀번호가 맞지 않아요 (' + failCount + '/5)', true);
+    }
+  }
+
+  function countdownLock() {
+    clearInterval(lockTimerId);
+    lockTimerId = setInterval(function () {
+      var left = Math.ceil((lockUntil - Date.now()) / 1000);
+      if (left <= 0) {
+        clearInterval(lockTimerId);
+        lockMsg('비밀번호를 입력하세요');
+        return;
+      }
+      lockMsg('잠시 후 다시 시도하세요 · ' + left + '초', true);
+    }, 250);
+  }
+
+  $('#keypad').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-key]');
+    if (!b) return;
+    if (Date.now() < lockUntil) { countdownLock(); return; }
+    var k = b.dataset.key;
+    if (k === 'back') pinBuf = pinBuf.slice(0, -1);
+    else if (k === 'clear') pinBuf = '';
+    else if (pinBuf.length < lockCfg.len) pinBuf += k;
+    renderPinDots();
+    lockMsg('\u00a0');
+    if (pinBuf.length === lockCfg.len) submitPin();
+  });
+
+  function lockNow() {
+    try { localStorage.removeItem(K.auth); } catch (e) {}
+    showLock();
+    toast('잠갔어요');
+  }
+  $('#btnLock').addEventListener('click', lockNow);
+  $('#btnLockNow').addEventListener('click', lockNow);
+
+  /* 비밀번호 변경 */
+  $('#btnChangePin').addEventListener('click', function () {
+    $('#pinCur').value = '';
+    $('#pinNew').value = '';
+    $('#pinNew2').value = '';
+    var msg = $('#pinMsg');
+    msg.textContent = '잊으면 들어올 수 없으니, 매장에서 정한 숫자로 바꿔 두세요.';
+    msg.className = 'reg-msg';
+    $('#pinOverlay').hidden = false;
+    setTimeout(function () { $('#pinCur').focus(); }, 120);
+  });
+  function closePinModal() { $('#pinOverlay').hidden = true; }
+  $('#pinClose').addEventListener('click', closePinModal);
+  $('#pinCancel').addEventListener('click', closePinModal);
+  ['#pinCur', '#pinNew', '#pinNew2'].forEach(function (sel) {
+    $(sel).addEventListener('input', function () { this.value = this.value.replace(/[^0-9]/g, ''); });
+  });
+  $('#pinSave').addEventListener('click', async function () {
+    var msg = $('#pinMsg');
+    function bad(t) { msg.textContent = t; msg.className = 'reg-msg bad'; }
+    var cur = $('#pinCur').value.trim();
+    var n1 = $('#pinNew').value.trim();
+    var n2 = $('#pinNew2').value.trim();
+    if (!/^[0-9]{4,6}$/.test(cur)) return bad('현재 비밀번호를 숫자로 입력해 주세요.');
+    if ((await hashPin(cur)) !== lockCfg.h) return bad('현재 비밀번호가 맞지 않아요.');
+    if (!/^[0-9]{4,6}$/.test(n1)) return bad('새 비밀번호는 숫자 4~6자리로 정해 주세요.');
+    if (n1 !== n2) return bad('새 비밀번호가 서로 달라요.');
+    lockCfg = { h: await hashPin(n1), len: n1.length, isDefault: false };
+    writeJSON(K.lock, lockCfg);
+    renderPinDots();
+    updatePinStatus();
+    msg.textContent = '비밀번호를 바꿨어요. 잊지 않게 적어 두세요.';
+    msg.className = 'reg-msg ok';
+    toast('접근 비밀번호를 바꿨어요');
+    setTimeout(closePinModal, 900);
+  });
+
+  /* ---------------------------------------------------------
+     12. 화면 유지 · 초기화
+     --------------------------------------------------------- */
+  var wakeLock = null;
+  async function keepAwake() {
+    try {
+      if ('wakeLock' in navigator && document.visibilityState === 'visible') {
+        wakeLock = await navigator.wakeLock.request('screen');
+      }
+    } catch (e) { /* 미지원/거부 무시 */ }
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') {
+      keepAwake();
+      if (!$('#lockScreen').hidden) return;   // 잠금 중에는 카메라를 켜지 않음
+      if (!state.cameraReady || !state.stream || !state.stream.active) {
+        if ($('#view-kiosk').classList.contains('is-active')) startCamera();
+      }
+    }
+  });
+  window.addEventListener('focus', function () {
+    if (!$('#lockScreen').hidden) return;
+    if (!state.stream || !state.stream.active) {
+      if ($('#view-kiosk').classList.contains('is-active')) startCamera();
+    }
+  });
+  document.addEventListener('contextmenu', function (e) {
+    if (e.target.closest('video')) e.preventDefault();
+  });
+
+  function init() {
+    tickClock();
+    setInterval(tickClock, 1000);
+    syncSettingsUI();
+    renderToday();
+    renderMembers();
+    renderStorageInfo();
+    fillSelects();
+    renderRecords();
+    keepAwake();
+    initModels();
+    initLock().then(function (authed) {
+      if (authed) startCamera();
+    });
+  }
+
+  /* 디버그: ?debug=1 일 때만 내부 함수 노출 (검증용) */
+  if (/[?&]debug=1/.test(location.search)) {
+    window.__kiosk = {
+      state: state,
+      detectFaces: detectFaces,
+      bestMatch: bestMatch,
+      normalize: normalizeDescriptor,
+      addRecord: addRecord,
+      dayRows: dayRows,
+      buildCSV: buildCSV,
+      makeThumb: makeThumb,
+      addMemberFromImage: async function (img, name) {
+        var faces = await detectFaces(img, 640, 0.5);
+        if (!faces.length) return null;
+        faces.sort(function (a, b) { return area(b.detection.box) - area(a.detection.box); });
+        var f = faces[0];
+        var m = { id: uid(), name: name, descriptor: normalizeDescriptor(Array.prototype.slice.call(f.descriptor)).map(function (v) { return Math.round(v * 1e6) / 1e6; }), thumb: makeThumb(img, f.detection.box), created: Date.now() };
+        state.members.push(m); saveMembers(); renderMembers(); renderToday();
+        return m;
+      },
+      exportAll: function () { return { members: state.members, records: state.records, settings: state.settings }; },
+      ui: { toast: toast, switchView: switchView, regOpen: regOpen, regShootFace: regShootFace, regSave: regSave, showResultBox: showResultBox }
+    };
+  }
+
+  init();
+})();
