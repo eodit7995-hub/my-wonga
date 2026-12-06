@@ -48,6 +48,7 @@
     mode: 'idle',
     scanType: null,
     scanToken: 0,
+    recognized: null,
     rview: 'person',
     reg: { descriptor: null, thumb: null, name: '', busy: false, editing: null }
   };
@@ -131,6 +132,7 @@
 
   function switchView(name) {
     if (state.mode === 'scan') stopScan(true);
+    if (name !== 'kiosk') { stopPreLoop(); }
     document.querySelectorAll('.tab').forEach(function (t) {
       var on = t.dataset.view === name;
       t.classList.toggle('is-active', on);
@@ -141,7 +143,7 @@
     });
     if (name === 'records') renderRecords();
     if (name === 'members') { renderMembers(); renderStorageInfo(); }
-    if (name === 'kiosk') { renderToday(); startCamera(); }
+    if (name === 'kiosk') { renderToday(); startCamera(); preLoopKick(); }
   }
   document.querySelectorAll('.tab').forEach(function (t) {
     t.addEventListener('click', function () { switchView(t.dataset.view); });
@@ -195,6 +197,7 @@
 
       state.modelReady = true;
       setChip('ready', 'AI 인식 준비 완료');
+      preLoopKick();
     } catch (e) {
       console.error('[model]', e);
       setChip('error', '모델 로딩 실패 · 눌러서 재시도');
@@ -288,7 +291,8 @@
       try { await video.play(); } catch (e) { /* 자동재생 차단 시 아래 안내 */ }
       state.cameraReady = true;
       hideCamPlaceholder();
-      setHint('얼굴을 화면 가운데에 맞춰 주세요');
+      setHint('얼굴을 카메라에 비춰 주세요');
+      preLoopKick();
       var regVideo = $('#regVideo');
       if (!$('#regOverlay').hidden && !state.reg.thumb) {
         regVideo.srcObject = stream;
@@ -471,16 +475,22 @@
     $('#scanBadge').hidden = true;
     $('#camStage').classList.remove('scanning');
     setActionEnabled(true);
-    if (!keepHint) setHint('얼굴을 화면 가운데에 맞춰 주세요');
+    if (!keepHint) setHint('얼굴을 카메라에 비춰 주세요');
+    preLoopKick();
   }
 
   function finishScan(member, distance) {
     var type = state.scanType;
-    var res = addRecord(member, type);
     stopScan(true);
-    setHint((member.name) + '님 확인됐어요');
+    commitRecord(member, type, distance);
+  }
 
+  /* 실제 저장 + 성공 오버레이 */
+  function commitRecord(member, type, distance) {
+    var res = addRecord(member, type);
     var rec = res.record;
+    clearRecognized();
+
     if (res.dup) {
       toast(member.name + '님 ' + (type === 'in' ? '출근' : '퇴근') + '은 ' + rec.time + '에 이미 기록했어요');
     } else {
@@ -496,7 +506,7 @@
     renderToday();
     renderRecordsIfVisible();
     if (navigator.vibrate) { try { navigator.vibrate(res.dup ? 30 : [40, 60, 40]); } catch (e) {} }
-    console.log('[match]', member.name, distance.toFixed(3));
+    if (typeof distance === 'number') console.log('[match]', member.name, distance.toFixed(3));
   }
 
   /* 결과 오버레이 */
@@ -515,7 +525,8 @@
   function closeResult() {
     clearTimeout(resultTimer);
     $('#resultOverlay').hidden = true;
-    if (state.mode === 'idle') setHint('얼굴을 화면 가운데에 맞춰 주세요');
+    if (state.mode === 'idle') setHint('얼굴을 카메라에 비춰 주세요');
+    preLoopKick();
   }
   $('#resultClose').addEventListener('click', closeResult);
   $('#resultOverlay').addEventListener('click', function (e) {
@@ -525,8 +536,115 @@
     stopScan();
     setHint('취소했어요');
   });
-  $('#btnIn').addEventListener('click', function () { startScan('in'); });
-  $('#btnOut').addEventListener('click', function () { startScan('out'); });
+  $('#btnIn').addEventListener('click', function () { onActionClick('in'); });
+  $('#btnOut').addEventListener('click', function () { onActionClick('out'); });
+
+  /* =========================================================
+     상시 얼굴 사전 인식 (얼굴 먼저 → 버튼)
+     ========================================================= */
+  var PRE_MS = 520;            // 사전 인식 주기
+  var RECOGNIZED_TTL = 3000;   // 버튼을 눌렀을 때 "방금 인식"으로 인정하는 시간
+  var FACE_GONE_MS = 2000;     // 얼굴이 사라진 뒤 해제까지
+  var preRunning = false;
+  var preStop = false;
+
+  function preLoopActive() {
+    return state.modelReady && state.cameraReady && !!state.stream && state.stream.active &&
+      state.mode === 'idle' &&
+      $('#lockScreen').hidden === true &&
+      $('#resultOverlay').hidden === true &&
+      $('#regOverlay').hidden === true &&
+      $('#pinOverlay').hidden === true &&
+      $('#view-kiosk').classList.contains('is-active') &&
+      document.visibilityState === 'visible';
+  }
+
+  function preLoopKick() {
+    if (preRunning || !preLoopActive()) return;
+    preLoopRun();
+  }
+
+  async function preLoopRun() {
+    preRunning = true;
+    preStop = false;
+    while (!preStop) {
+      if (!preLoopActive()) break;
+      try { await preStep(); } catch (e) { console.warn('[pre]', e); }
+      await sleep(PRE_MS);
+    }
+    preRunning = false;
+    // 조건이 다시 갖춰지면 다음 호출에서 재시작
+  }
+  function stopPreLoop() { preStop = true; }
+
+  async function preStep() {
+    if (!preLoopActive()) return;
+    var faces = [];
+    try {
+      faces = await detectFaces(video, 320, 0.5);
+    } catch (e) {
+      return;
+    }
+    if (!faces.length) { ageRecognized(); return; }
+
+    var best = bestMatch(faces);
+    if (best && best.distance <= state.settings.threshold) {
+      var changed = !state.recognized || state.recognized.member.id !== best.member.id;
+      state.recognized = { member: best.member, distance: best.distance, at: Date.now(), lastSeen: Date.now() };
+      if (changed) paintRecognized();
+    } else {
+      ageRecognized();   // 얼굴은 있으나 등록된 사람이 아님
+    }
+  }
+
+  function ageRecognized() {
+    if (!state.recognized) return;
+    if (Date.now() - state.recognized.lastSeen > FACE_GONE_MS) {
+      clearRecognized();
+    }
+  }
+
+  function clearRecognized() {
+    var had = !!state.recognized;
+    state.recognized = null;
+    if (had) paintRecognized();
+  }
+
+  function paintRecognized() {
+    var badge = $('#recBadge');
+    var rec = state.recognized;
+    var fresh = rec && (Date.now() - rec.at) <= RECOGNIZED_TTL;
+    if (rec) {
+      $('#recTxt').textContent = rec.member.name + '님 인식됨';
+      $('#recSub').textContent = '출근·퇴근 버튼을 누르세요';
+      badge.hidden = false;
+      $('#btnIn').classList.add('is-ready');
+      $('#btnOut').classList.add('is-ready');
+      setHint('버튼을 눌러 주세요');
+      if (fresh) { /* 최근 인식 */ }
+    } else {
+      badge.hidden = true;
+      $('#btnIn').classList.remove('is-ready');
+      $('#btnOut').classList.remove('is-ready');
+      if (state.mode === 'idle') setHint('얼굴을 카메라에 비춰 주세요');
+    }
+  }
+
+  function onActionClick(type) {
+    if (state.mode !== 'idle') return;
+    var rec = state.recognized;
+    if (rec && (Date.now() - rec.at) <= RECOGNIZED_TTL) {
+      commitRecord(rec.member, type, rec.distance);   // 추가 스캔 없이 바로 기록
+      return;
+    }
+    if (rec) {
+      toast('얼굴을 다시 한 번 확인할게요');
+    } else {
+      setHint('얼굴을 카메라에 비춰 주세요', true);
+      toast('먼저 카메라에 얼굴을 비춰 주세요. 잠시 확인한 뒤 기록할게요.');
+    }
+    startScan(type);
+  }
 
   /* 오늘 기록 */
   function renderToday() {
@@ -839,6 +957,7 @@
   }
   function regClose() {
     $('#regOverlay').hidden = true;
+    preLoopKick();
     regVideo.pause();
     regVideo.srcObject = null;
     state.reg.descriptor = null;
@@ -1147,6 +1266,8 @@
   }
 
   function showLock() {
+    try { stopPreLoop(); } catch (e) {}
+    clearRecognized();
     try { stopScan(true); } catch (e) {}
     try { closeResult(); } catch (e) {}
     if (!$('#regOverlay').hidden) regClose();
@@ -1282,6 +1403,8 @@
       if (!$('#lockScreen').hidden) return;   // 잠금 중에는 카메라를 켜지 않음
       if (!state.cameraReady || !state.stream || !state.stream.active) {
         if ($('#view-kiosk').classList.contains('is-active')) startCamera();
+      } else {
+        preLoopKick();
       }
     }
   });
@@ -1332,6 +1455,9 @@
         return m;
       },
       exportAll: function () { return { members: state.members, records: state.records, settings: state.settings }; },
+      paintRecognized: paintRecognized,
+      commitRecord: commitRecord,
+      preLoopActive: preLoopActive,
       ui: { toast: toast, switchView: switchView, regOpen: regOpen, regShootFace: regShootFace, regSave: regSave, showResultBox: showResultBox }
     };
   }
