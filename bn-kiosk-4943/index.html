@@ -415,6 +415,25 @@
   </div>
 </div>
 
+<!-- ================= 출퇴근 시간 수정 ================= -->
+<div class="overlay" id="editOverlay" hidden>
+  <div class="modal edit-modal">
+    <div class="modal-head">
+      <h3 id="editTitle">출퇴근 시간 수정</h3>
+      <button class="icon-btn" id="editClose" type="button" aria-label="닫기">✕</button>
+    </div>
+    <div class="modal-body">
+      <p class="edit-desc" id="editDesc">—</p>
+      <div class="edit-fields" id="editFields"></div>
+      <p class="reg-msg" id="editMsg">&nbsp;</p>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" id="editCancel" type="button">취소</button>
+      <button class="btn btn-brand" id="editSave" type="button">저장</button>
+    </div>
+  </div>
+</div>
+
 <script src="vendor/face-api.js"></script>
 <script src="app.js"></script>
 </body>

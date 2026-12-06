@@ -134,6 +134,7 @@
 
   function switchView(name) {
     if (state.mode === 'scan') stopScan(true);
+    if (name !== 'members') membersUnlocked = false;   // 구성원 탭을 나가면 다시 잠금
     if (name !== 'kiosk') { stopPreLoop(); }
     document.querySelectorAll('.tab').forEach(function (t) {
       var on = t.dataset.view === name;
@@ -147,10 +148,32 @@
     if (name === 'members') { renderMembers(); renderStorageInfo(); }
     if (name === 'kiosk') { renderToday(); startCamera(); preLoopKick(); }
   }
+  /* 구성원 탭은 관리자 비밀번호를 통과해야 열린다(설정·구성원 변경 보호) */
+  var membersUnlocked = false;
+  function openMembersTab() {
+    if (membersUnlocked) {
+      switchView('members');
+      setTimeout(function () { if ($('#inpName')) $('#inpName').focus(); }, 120);
+      return;
+    }
+    askPin({
+      title: '구성원 · 설정 잠금',
+      msg: '구성원 등록과 설정은 관리자만 바꿀 수 있어요. 접근 비밀번호를 입력하세요.',
+      yesLabel: '열기',
+      brand: true
+    }, function () {
+      membersUnlocked = true;
+      switchView('members');
+    });
+  }
+
   document.querySelectorAll('.tab').forEach(function (t) {
-    t.addEventListener('click', function () { switchView(t.dataset.view); });
+    t.addEventListener('click', function () {
+      if (t.dataset.view === 'members') { openMembersTab(); return; }
+      switchView(t.dataset.view);
+    });
   });
-  $('#btnGoMembers').addEventListener('click', function () { switchView('members'); $('#inpName').focus(); });
+  $('#btnGoMembers').addEventListener('click', openMembersTab);
 
   /* ---------------------------------------------------------
      3. AI 모델
@@ -558,6 +581,7 @@
       $('#regOverlay').hidden === true &&
       $('#pinOverlay').hidden === true &&
       $('#delPinOverlay').hidden === true &&
+      $('#editOverlay').hidden === true &&
       $('#view-kiosk').classList.contains('is-active') &&
       document.visibilityState === 'visible';
   }
@@ -768,7 +792,7 @@
             '<td>' + esc(r.name) + '</td>' +
             '<td class="' + (r.type === 'in' ? 't-in' : 't-out') + '">' + (r.type === 'in' ? '출근' : '퇴근') + '</td>' +
             '<td class="num">' + r.time + '</td>' +
-            delCell([r.id], desc) + '</tr>';
+            actCell({ ids: [r.id], desc: desc, recId: r.id }) + '</tr>';
         }).join('') +
         '</tbody></table></div>';
     } else if (state.rview === 'day') {
@@ -787,7 +811,7 @@
               '<td class="num ' + (r.inT === null ? 't-none' : 't-in') + '">' + (r.inT === null ? '—' : r.inRec.time) + '</td>' +
               '<td class="num ' + (r.outT === null ? 't-none' : 't-out') + '">' + (r.outT === null ? '—' : r.outRec.time) + '</td>' +
               '<td class="num">' + (w == null ? '—' : fmtMinutes(w)) + '</td>' +
-              delCell(rowIds(r), rowDesc(r)) + '</tr>';
+              actCell({ ids: rowIds(r), desc: rowDesc(r), key: r.key }) + '</tr>';
           }).join('') +
           '</tbody></table></div></div>';
       }).join('');
@@ -814,7 +838,7 @@
               '<td class="num ' + (r.inT === null ? 't-none' : 't-in') + '">' + (r.inT === null ? '—' : r.inRec.time) + '</td>' +
               '<td class="num ' + (r.outT === null ? 't-none' : 't-out') + '">' + (r.outT === null ? '미퇴근' : r.outRec.time) + '</td>' +
               '<td class="num">' + (w == null ? '—' : fmtMinutes(w)) + '</td>' +
-              delCell(rowIds(r), rowDesc(r)) + '</tr>';
+              actCell({ ids: rowIds(r), desc: rowDesc(r), key: r.key }) + '</tr>';
           }).join('') +
           '</tbody></table></div></div>';
       }).join('');
@@ -831,14 +855,29 @@
     if (r.outRec) d += ' / 퇴근 ' + r.outRec.time;
     return d;
   }
-  function delCell(ids, desc) {
-    if (!ids || !ids.length) return '<td></td>';
-    return '<td class="num"><button class="del-btn" type="button" data-del="' + esc(ids.join(' ')) +
-      '" data-desc="' + esc(desc) + '">삭제</button></td>';
+  /* 행 오른쪽 버튼 묶음([수정][삭제]) */
+  function actCell(o) {
+    o = o || {};
+    var h = '';
+    if (o.recId || o.key) {
+      h += '<button class="edit-btn" type="button" data-edit-rec="' + esc(o.recId || '') +
+        '" data-edit-key="' + esc(o.key || '') + '" data-desc="' + esc(o.desc || '') + '">수정</button>';
+    }
+    if (o.ids && o.ids.length) {
+      h += '<button class="del-btn" type="button" data-del="' + esc(o.ids.join(' ')) +
+        '" data-desc="' + esc(o.desc || '') + '">삭제</button>';
+    }
+    return '<td class="num act-cell">' + h + '</td>';
   }
 
-  /* 삭제 버튼 → 비밀번호 확인 → 실제 삭제 */
+  /* 수정 버튼 → 비밀번호 확인 → 수정 모달 */
   $('#recordsBody').addEventListener('click', function (e) {
+    var eb = e.target.closest('[data-edit-key],[data-edit-rec]');
+    if (eb) {
+      askEdit(eb.getAttribute('data-edit-rec') || '', eb.getAttribute('data-edit-key') || '',
+        eb.getAttribute('data-desc') || '이 기록');
+      return;
+    }
     var b = e.target.closest('[data-del]');
     if (!b) return;
     var ids = String(b.dataset.del || '').split(' ').filter(Boolean);
@@ -858,6 +897,224 @@
       toast((before - state.records.length) + '건을 삭제했어요');
     });
   }
+
+  /* ---------------------------------------------------------
+     8-1. 출퇴근 시간 수정 (관리자 비밀번호 확인 후)
+     --------------------------------------------------------- */
+  var editCtx = null;
+
+  function askEdit(recId, key, desc) {
+    askPin({
+      title: '기록 수정',
+      msg: desc + ' — 시간을 고치려면 접근 비밀번호를 입력하세요.',
+      yesLabel: '수정',
+      brand: true
+    }, function () {
+      if (recId) openEditRecord(recId);
+      else openEditRow(key);
+    });
+  }
+
+  function findRec(id) {
+    for (var i = 0; i < state.records.length; i++) {
+      if (state.records[i].id === id) return state.records[i];
+    }
+    return null;
+  }
+
+  function currentYM() {
+    return {
+      y: Number($('#selYear').value) || nowParts().y,
+      m: Number($('#selMonth').value) || nowParts().m
+    };
+  }
+
+  /* 직원별·일자별: 그 날짜/직원의 출근·퇴근 시각 */
+  function openEditRow(key) {
+    var ym = currentYM();
+    var row = dayRows(ym.y, ym.m).filter(function (r) { return r.key === key; })[0];
+    if (!row) { toast('수정할 기록을 찾지 못했어요', 'bad'); return; }
+    editCtx = { mode: 'row', row: row };
+    $('#editTitle').textContent = '출근·퇴근 시간 수정';
+    $('#editDesc').textContent = rowDesc(row);
+    $('#editFields').innerHTML =
+      '<div class="field"><span>출근 시각</span><div class="time-row">' +
+        '<input class="input" id="editIn" type="time" step="60" value="' + (row.inRec ? esc(row.inRec.time) : '') + '">' +
+        '<button class="btn btn-ghost btn-sm" type="button" data-clear="editIn">비우기</button></div></div>' +
+      '<div class="field"><span>퇴근 시각</span><div class="time-row">' +
+        '<input class="input" id="editOut" type="time" step="60" value="' + (row.outRec ? esc(row.outRec.time) : '') + '">' +
+        '<button class="btn btn-ghost btn-sm" type="button" data-clear="editOut">비우기</button></div></div>' +
+      '<p class="reg-msg">비어 있던 칸에 시각을 넣으면 새로 기록되고, 칸을 비우면 그 기록은 지워져요.</p>';
+    showEditModal();
+  }
+
+  /* 건별 전체: 그 건의 구분(출근/퇴근)과 시각 */
+  function openEditRecord(id) {
+    var rec = findRec(id);
+    if (!rec) { toast('수정할 기록을 찾지 못했어요', 'bad'); return; }
+    editCtx = { mode: 'rec', recId: id };
+    $('#editTitle').textContent = '출퇴근 기록 수정';
+    $('#editDesc').textContent = rec.name + ' · ' + rec.m + '월 ' + rec.d + '일 ' +
+      (rec.type === 'in' ? '출근' : '퇴근') + ' ' + rec.time;
+    $('#editFields').innerHTML =
+      '<div class="field"><span>구분</span><select class="select" id="editType">' +
+        '<option value="in"' + (rec.type === 'in' ? ' selected' : '') + '>출근</option>' +
+        '<option value="out"' + (rec.type === 'out' ? ' selected' : '') + '>퇴근</option></select></div>' +
+      '<div class="field"><span>시각</span><div class="time-row">' +
+        '<input class="input" id="editTime" type="time" step="60" value="' + esc(rec.time) + '">' +
+        '<button class="btn btn-ghost btn-sm" type="button" data-clear="editTime">비우기</button></div></div>' +
+      '<p class="reg-msg">구분이나 시각을 고칠 수 있고, 시각을 비우면 이 기록이 지워져요.</p>';
+    showEditModal();
+  }
+
+  function showEditModal() {
+    var msg = $('#editMsg');
+    msg.innerHTML = '&nbsp;';
+    msg.className = 'reg-msg';
+    $('#editOverlay').hidden = false;
+    stopPreLoop();
+    setTimeout(function () {
+      var f = $('#editFields').querySelector('input, select');
+      if (f) f.focus();
+    }, 120);
+  }
+
+  function closeEditModal() {
+    $('#editOverlay').hidden = true;
+    editCtx = null;
+    preLoopKick();
+  }
+
+  function editError(t) {
+    var msg = $('#editMsg');
+    msg.textContent = t;
+    msg.className = 'reg-msg bad';
+  }
+
+  function parseHM(v) {
+    var m = /^([0-9]{1,2}):([0-9]{2})/.exec(String(v == null ? '' : v).trim());
+    if (!m) return null;
+    var hh = Number(m[1]), mm = Number(m[2]);
+    if (hh > 23 || mm > 59) return null;
+    return { hh: hh, mm: mm, time: pad2(hh) + ':' + pad2(mm) };
+  }
+  function recTs(base, p) {
+    return new Date(base.y, base.m - 1, base.d, p.hh, p.mm, 0, 0).getTime();
+  }
+
+  /* 기록 하나의 시각/구분을 바뀄거나(없으면) 새로 만든다 */
+  function applyTimeToRecord(rec, type, p, base) {
+    if (rec) {
+      rec.type = type;
+      rec.hh = p.hh; rec.mm = p.mm; rec.time = p.time;
+      rec.ts = recTs(base, p);
+      return rec;
+    }
+    var nr = {
+      id: uid(), name: base.name, memberId: base.memberId || null,
+      date: base.date, y: base.y, m: base.m, d: base.d, dow: base.dow,
+      hh: p.hh, mm: p.mm, time: p.time, type: type,
+      ts: recTs(base, p)
+    };
+    state.records.push(nr);
+    return nr;
+  }
+  function removeRecordById(id) {
+    if (!id) return false;
+    var before = state.records.length;
+    state.records = state.records.filter(function (r) { return r.id !== id; });
+    return state.records.length < before;
+  }
+
+  function afterEditSave(msg) {
+    saveRecords();
+    renderToday();
+    renderRecords();
+    renderStorageInfo();
+    closeEditModal();
+    toast(msg);
+  }
+
+  function saveEdit() {
+    if (!editCtx) return;
+    var msg = $('#editMsg');
+    msg.className = 'reg-msg';
+
+    if (editCtx.mode === 'row') {
+      var row = editCtx.row;
+      var elIn = $('#editIn'), elOut = $('#editOut');
+      if (!elIn || !elOut) return editError('입력칸을 찾지 못했어요. 다시 열어 주세요.');
+      var inV = String(elIn.value || '').trim();
+      var outV = String(elOut.value || '').trim();
+      var inP = inV ? parseHM(inV) : null;
+      var outP = outV ? parseHM(outV) : null;
+      if (inV && !inP) return editError('출근 시각을 HH:MM 형식으로 입력해 주세요. (예: 09:30)');
+      if (outV && !outP) return editError('퇴근 시각을 HH:MM 형식으로 입력해 주세요. (예: 18:00)');
+
+      var base = { y: row.y, m: row.m, d: row.d, dow: row.dow, name: row.name, memberId: row.memberId, date: row.date };
+      var changed = 0, removed = 0;
+
+      var inRec = row.inRec ? findRec(row.inRec.id) : null;
+      if (inP) {
+        if (!inRec || inRec.type !== 'in' || inRec.time !== inP.time) {
+          applyTimeToRecord(inRec, 'in', inP, base); changed++;
+        }
+      } else if (inRec && removeRecordById(inRec.id)) { removed++; }
+
+      var outRec = row.outRec ? findRec(row.outRec.id) : null;
+      if (outP) {
+        if (!outRec || outRec.type !== 'out' || outRec.time !== outP.time) {
+          applyTimeToRecord(outRec, 'out', outP, base); changed++;
+        }
+      } else if (outRec && removeRecordById(outRec.id)) { removed++; }
+
+      if (!changed && !removed) return editError('바뀐 내용이 없어요.');
+      var parts = [];
+      if (changed) parts.push(changed + '건 수정');
+      if (removed) parts.push(removed + '건 삭제');
+      afterEditSave(parts.join(' · ') + '했어요');
+      return;
+    }
+
+    var rec = findRec(editCtx.recId);
+    if (!rec) return editError('이 기록을 찾지 못했어요. 창을 닫고 다시 열어 주세요.');
+    var selType = $('#editType');
+    var elT = $('#editTime');
+    if (!selType || !elT) return editError('입력칸을 찾지 못했어요. 다시 열어 주세요.');
+    var type = selType.value === 'out' ? 'out' : 'in';
+    var tV = String(elT.value || '').trim();
+    if (!tV) {
+      removeRecordById(rec.id);
+      afterEditSave('기록을 지웠어요');
+      return;
+    }
+    var p = parseHM(tV);
+    if (!p) return editError('시각을 HH:MM 형식으로 입력해 주세요. (예: 09:30)');
+    if (rec.type === type && rec.time === p.time) return editError('바뀐 내용이 없어요.');
+    applyTimeToRecord(rec, type, p, { y: rec.y, m: rec.m, d: rec.d, dow: rec.dow, name: rec.name, memberId: rec.memberId, date: rec.date });
+    afterEditSave('기록을 수정했어요');
+  }
+
+  $('#editFields').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-clear]');
+    if (!b) return;
+    var inp = $('#' + b.getAttribute('data-clear'));
+    if (!inp) return;
+    inp.value = '';
+    inp.focus();
+    var msg = $('#editMsg');
+    msg.innerHTML = '&nbsp;';
+    msg.className = 'reg-msg';
+  });
+  $('#editFields').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); saveEdit(); }
+  });
+  $('#editSave').addEventListener('click', saveEdit);
+  $('#editCancel').addEventListener('click', closeEditModal);
+  $('#editClose').addEventListener('click', closeEditModal);
+  $('#editOverlay').addEventListener('click', function (e) {
+    if (e.target === $('#editOverlay')) closeEditModal();
+  });
 
   function stat(label, val, unit) {
     return '<div class="stat"><div class="lbl">' + label + '</div><div class="val">' + val + '<small>' + unit + '</small></div></div>';
@@ -1432,7 +1689,7 @@
     var el = $('#pinStatus');
     if (!el) return;
     el.innerHTML = lockCfg.isDefault
-      ? '기본 비밀번호 <b>' + DEFAULT_PIN + '</b> 사용 중 · 다른 사람이 쓰지 못하게 꼭 바꿔 두세요'
+      ? '기본 비밀번호 사용 중 · 보안을 위해 꼭 변경해 주세요'
       : '설정한 비밀번호 사용 중 (' + lockCfg.len + '자리)';
   }
 
@@ -1459,6 +1716,9 @@
     try { closeResult(); } catch (e) {}
     if (!$('#regOverlay').hidden) regClose();
     if (!$('#pinOverlay').hidden) $('#pinOverlay').hidden = true;
+    if (!$('#editOverlay').hidden) $('#editOverlay').hidden = true;
+    editCtx = null;
+    membersUnlocked = false;
     stopCamera();
     pinBuf = '';
     renderPinDots();
@@ -1580,6 +1840,9 @@
     $('#delPinTitle').textContent = opts.title || '비밀번호 확인';
     $('#delPinMsg').textContent = opts.msg || '계속하려면 접근 비밀번호를 입력하세요.';
     $('#delPinInput').value = '';
+    var yes = $('#delPinYes');
+    yes.textContent = opts.yesLabel || '삭제';
+    yes.className = 'btn ' + (opts.brand ? 'btn-brand' : 'btn-danger');
     var err = $('#delPinError');
     err.innerHTML = '&nbsp;';
     err.className = 'reg-msg';
