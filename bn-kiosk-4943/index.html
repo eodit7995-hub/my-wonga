@@ -49,7 +49,7 @@
       <span class="tab-ico">📊</span><span>기록 보기</span>
     </button>
     <button class="tab" type="button" data-view="members" role="tab" aria-selected="false">
-      <span class="tab-ico">👥</span><span>구성원 관리</span>
+      <span class="tab-ico">👥</span><span>구성원</span>
     </button>
   </nav>
 
@@ -144,8 +144,9 @@
               <select id="selMonth" class="select"></select>
             </label>
             <div class="seg" role="group" aria-label="보기 방식">
-              <button class="seg-btn is-active" type="button" data-rview="person">직원별</button>
+              <button class="seg-btn" type="button" data-rview="person">직원별</button>
               <button class="seg-btn" type="button" data-rview="day">일자별</button>
+              <button class="seg-btn" type="button" data-rview="all">건별 전체</button>
             </div>
             <div class="spacer"></div>
             <button class="btn btn-brand" id="btnCsv" type="button">
@@ -158,12 +159,12 @@
 
         <div class="card" id="recordsBody"></div>
 
-        <p class="note">※ 기록은 이 태블릿(브라우저)에 저장됩니다. 기기를 바꾸거나 브라우저 데이터를 지우면 사라지니, 가끔 <b>구성원 관리 → 전체 백업</b>으로 파일을 받아 두세요.</p>
+        <p class="note">※ 기록은 이 태블릿(브라우저)에 저장됩니다. 기기를 바꾸거나 브라우저 데이터를 지우면 사라지니, 가끔 <b>구성원 → 전체 백업</b>으로 파일을 받아 두세요.</p>
       </div>
     </section>
 
-    <!-- ================= 구성원 관리 ================= -->
-    <section class="view" id="view-members" role="tabpanel" aria-label="구성원 관리">
+    <!-- ================= 구성원 ================= -->
+    <section class="view" id="view-members" role="tabpanel" aria-label="구성원">
       <div class="panel-stack">
 
         <div class="card">
@@ -365,6 +366,20 @@
     <div class="modal-foot">
       <button class="btn btn-ghost" id="pinCancel" type="button">취소</button>
       <button class="btn btn-brand" id="pinSave" type="button">변경</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 삭제 비밀번호 확인 ================= -->
+<div class="overlay" id="delPinOverlay" hidden>
+  <div class="modal confirm-modal pin-prompt">
+    <h3 id="delPinTitle">기록 삭제</h3>
+    <p id="delPinMsg">삭제하려면 접근 비밀번호를 입력하세요.</p>
+    <input class="input pin-prompt-input" id="delPinInput" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="접근 비밀번호">
+    <p class="reg-msg" id="delPinError">&nbsp;</p>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" id="delPinNo" type="button">취소</button>
+      <button class="btn btn-danger" id="delPinYes" type="button">삭제</button>
     </div>
   </div>
 </div>

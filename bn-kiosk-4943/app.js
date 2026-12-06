@@ -403,7 +403,7 @@
   async function startScan(type) {
     if (state.mode !== 'idle') return;
     if (state.members.length === 0) {
-      toast('먼저 구성원 관리에서 이름과 얼굴을 등록해 주세요.', 'bad');
+      toast('먼저 구성원에서 이름과 얼굴을 등록해 주세요.', 'bad');
       return;
     }
     if (!state.modelReady) {
@@ -449,7 +449,7 @@
         }
         unmatched++;
         if (unmatched >= 4) {
-          setHint('등록된 얼굴이 아니에요 · 구성원 관리에서 등록하세요', true);
+          setHint('등록된 얼굴이 아니에요 · 구성원에서 등록하세요', true);
         } else {
           setHint('조금 더 가까이, 정면으로 봐 주세요');
         }
@@ -555,6 +555,7 @@
       $('#resultOverlay').hidden === true &&
       $('#regOverlay').hidden === true &&
       $('#pinOverlay').hidden === true &&
+      $('#delPinOverlay').hidden === true &&
       $('#view-kiosk').classList.contains('is-active') &&
       document.visibilityState === 'visible';
   }
@@ -756,7 +757,19 @@
       return;
     }
 
-    if (state.rview === 'day') {
+    if (state.rview === 'all') {
+      body.innerHTML = '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>일자</th><th>요일</th><th>이름</th><th>구분</th><th>시각</th><th></th></tr></thead><tbody>' +
+        monthRecords(y, m).map(function (r) {
+          var desc = r.name + ' · ' + r.m + '월 ' + r.d + '일 ' + (r.type === 'in' ? '출근' : '퇴근') + ' ' + r.time;
+          return '<tr><td class="num">' + pad2(r.m) + '/' + pad2(r.d) + '</td>' +
+            '<td>' + DOW[r.dow] + '</td>' +
+            '<td>' + esc(r.name) + '</td>' +
+            '<td class="' + (r.type === 'in' ? 't-in' : 't-out') + '">' + (r.type === 'in' ? '출근' : '퇴근') + '</td>' +
+            '<td class="num">' + r.time + '</td>' +
+            delCell([r.id], desc) + '</tr>';
+        }).join('') +
+        '</tbody></table></div>';
+    } else if (state.rview === 'day') {
       var byDate = {};
       rows.forEach(function (r) { (byDate[r.date] = byDate[r.date] || []).push(r); });
       body.innerHTML = Object.keys(byDate).map(function (date) {
@@ -765,13 +778,14 @@
         return '<div class="person-block">' +
           '<div class="person-head"><div class="nm">' + d.m + '월 ' + d.d + '일</div>' +
           '<div class="meta">' + DOW[d.dow] + '요일 · ' + list.length + '명</div></div>' +
-          '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>이름</th><th>출근</th><th>퇴근</th><th>근무</th></tr></thead><tbody>' +
+          '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>이름</th><th>출근</th><th>퇴근</th><th>근무</th><th></th></tr></thead><tbody>' +
           list.map(function (r) {
             var w = workMinutes(r);
             return '<tr><td>' + esc(r.name) + '</td>' +
               '<td class="num ' + (r.inT === null ? 't-none' : 't-in') + '">' + (r.inT === null ? '—' : r.inRec.time) + '</td>' +
               '<td class="num ' + (r.outT === null ? 't-none' : 't-out') + '">' + (r.outT === null ? '—' : r.outRec.time) + '</td>' +
-              '<td class="num">' + (w == null ? '—' : fmtMinutes(w)) + '</td></tr>';
+              '<td class="num">' + (w == null ? '—' : fmtMinutes(w)) + '</td>' +
+              delCell(rowIds(r), rowDesc(r)) + '</tr>';
           }).join('') +
           '</tbody></table></div></div>';
       }).join('');
@@ -790,18 +804,57 @@
           '<div class="person-head">' + avatarHtml(g.memberId, g.name) +
           '<div class="nm">' + esc(g.name) + '</div>' +
           '<div class="meta">출근 <b>' + days + '일</b> · 합계 <b>' + (tot ? fmtMinutes(tot) : '0시간') + '</b></div></div>' +
-          '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>일자</th><th>요일</th><th>출근</th><th>퇴근</th><th>근무</th></tr></thead><tbody>' +
+          '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>일자</th><th>요일</th><th>출근</th><th>퇴근</th><th>근무</th><th></th></tr></thead><tbody>' +
           g.rows.map(function (r) {
             var w = workMinutes(r);
             return '<tr><td class="num">' + pad2(r.m) + '/' + pad2(r.d) + '</td>' +
               '<td>' + DOW[r.dow] + '</td>' +
               '<td class="num ' + (r.inT === null ? 't-none' : 't-in') + '">' + (r.inT === null ? '—' : r.inRec.time) + '</td>' +
               '<td class="num ' + (r.outT === null ? 't-none' : 't-out') + '">' + (r.outT === null ? '미퇴근' : r.outRec.time) + '</td>' +
-              '<td class="num">' + (w == null ? '—' : fmtMinutes(w)) + '</td></tr>';
+              '<td class="num">' + (w == null ? '—' : fmtMinutes(w)) + '</td>' +
+              delCell(rowIds(r), rowDesc(r)) + '</tr>';
           }).join('') +
           '</tbody></table></div></div>';
       }).join('');
     }
+  }
+
+  /* 행(사람+날짜) 삭제용 id·설명 */
+  function rowIds(r) {
+    return [r.inRec && r.inRec.id, r.outRec && r.outRec.id].filter(Boolean);
+  }
+  function rowDesc(r) {
+    var d = r.name + ' · ' + r.m + '월 ' + r.d + '일';
+    if (r.inRec) d += ' 출근 ' + r.inRec.time;
+    if (r.outRec) d += ' / 퇴근 ' + r.outRec.time;
+    return d;
+  }
+  function delCell(ids, desc) {
+    if (!ids || !ids.length) return '<td></td>';
+    return '<td class="num"><button class="del-btn" type="button" data-del="' + esc(ids.join(' ')) +
+      '" data-desc="' + esc(desc) + '">삭제</button></td>';
+  }
+
+  /* 삭제 버튼 → 비밀번호 확인 → 실제 삭제 */
+  $('#recordsBody').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-del]');
+    if (!b) return;
+    var ids = String(b.dataset.del || '').split(' ').filter(Boolean);
+    if (!ids.length) return;
+    askDelete(ids, b.dataset.desc || '이 기록');
+  });
+
+  function askDelete(ids, desc) {
+    askPin({
+      title: '기록 삭제',
+      msg: desc + ' — 이 기록을 지우려면 접근 비밀번호를 입력하세요.'
+    }, function () {
+      var before = state.records.length;
+      state.records = state.records.filter(function (r) { return ids.indexOf(r.id) === -1; });
+      saveRecords();
+      renderToday(); renderRecords(); renderStorageInfo();
+      toast((before - state.records.length) + '건을 삭제했어요');
+    });
   }
 
   function stat(label, val, unit) {
@@ -861,7 +914,7 @@
   });
 
   /* ---------------------------------------------------------
-     9. 구성원 관리
+     9. 구성원
      --------------------------------------------------------- */
   function renderMembers() {
     $('#memberCount').textContent = state.members.length + '명';
@@ -1384,6 +1437,61 @@
     msg.className = 'reg-msg ok';
     toast('접근 비밀번호를 바꿨어요');
     setTimeout(closePinModal, 900);
+  });
+
+  /* 기록 삭제 같은 위험한 동작 전에 쓰는 비밀번호 확인 */
+  var pinCb = null;
+  function askPin(opts, onOk) {
+    pinCb = onOk;
+    $('#delPinTitle').textContent = opts.title || '비밀번호 확인';
+    $('#delPinMsg').textContent = opts.msg || '계속하려면 접근 비밀번호를 입력하세요.';
+    $('#delPinInput').value = '';
+    var err = $('#delPinError');
+    err.innerHTML = '&nbsp;';
+    err.className = 'reg-msg';
+    $('#delPinOverlay').hidden = false;
+    stopPreLoop();
+    setTimeout(function () { $('#delPinInput').focus(); }, 120);
+  }
+  function closeDelPin() {
+    $('#delPinOverlay').hidden = true;
+    $('#delPinInput').value = '';
+    pinCb = null;
+    preLoopKick();
+  }
+  async function tryDelPin() {
+    var v = $('#delPinInput').value.trim();
+    var err = $('#delPinError');
+    if (!/^[0-9]{4,6}$/.test(v)) {
+      err.textContent = '숫자 비밀번호를 입력해 주세요.';
+      err.className = 'reg-msg bad';
+      return;
+    }
+    if ((await hashPin(v)) !== lockCfg.h) {
+      err.textContent = '비밀번호가 맞지 않아요.';
+      err.className = 'reg-msg bad';
+      $('#delPinInput').value = '';
+      $('#delPinInput').focus();
+      playBuzz();
+      return;
+    }
+    var cb = pinCb;
+    $('#delPinOverlay').hidden = true;
+    $('#delPinInput').value = '';
+    pinCb = null;
+    preLoopKick();
+    if (cb) cb();
+  }
+  $('#delPinNo').addEventListener('click', closeDelPin);
+  $('#delPinYes').addEventListener('click', tryDelPin);
+  $('#delPinInput').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); tryDelPin(); }
+  });
+  $('#delPinInput').addEventListener('input', function () {
+    this.value = this.value.replace(/[^0-9]/g, '');
+  });
+  $('#delPinOverlay').addEventListener('click', function (e) {
+    if (e.target === $('#delPinOverlay')) closeDelPin();
   });
 
   /* ---------------------------------------------------------

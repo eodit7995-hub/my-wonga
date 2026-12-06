@@ -519,6 +519,22 @@ table.tbl .t-in { color: var(--in); font-weight: 800; }
 table.tbl .t-out { color: var(--out); font-weight: 800; }
 table.tbl .t-none { color: #b6bfbb; }
 
+.del-btn {
+  border: 1px solid #f0cdc9;
+  background: #fdf0ee;
+  color: var(--bad);
+  font-size: 12.5px;
+  font-weight: 800;
+  padding: 6px 11px;
+  border-radius: 9px;
+  white-space: nowrap;
+}
+.del-btn:hover { background: #fbe1de; }
+.del-btn:active { transform: scale(.96); }
+
+.pin-prompt { padding-bottom: 0; }
+.pin-prompt-input { margin-top: 12px; letter-spacing: 6px; text-align: center; font-size: 20px; }
+
 .person-block { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; margin-bottom: 12px; }
 .person-block:last-child { margin-bottom: 0; }
 .person-head {
