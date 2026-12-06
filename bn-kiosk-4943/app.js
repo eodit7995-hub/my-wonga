@@ -23,6 +23,15 @@
   var SCAN_TIMEOUT = 22000;   // 인식 제한 시간
   var DUP_WINDOW = 120000;    // 같은 구분 중복 방지(2분)
 
+  /* 인식 정밀도·엄격도 기준 (오인식 차단) */
+  var TH_DEFAULT = 0.40;        // 기본 임계값 — 유클리드 거리, 낮을수록 엄격
+  var TH_MIN = 0.25;            // 민감도 조절 최소(가장 엄격)
+  var TH_MAX = 0.60;            // 민감도 조절 최대(가장 관대)
+  var TH_VER = 2;               // 설정 마이그레이션 버전(옛 기본값 0.50 → 0.40)
+  var PRE_INPUT_SIZE = 416;     // 사전 인식 검출 해상도(예전 320)
+  var PRE_CONFIRM_FRAMES = 2;   // 연속 N프레임 같은 사람일 때만 확정
+  var MISS_CLEAR_FRAMES = 2;    // 등록 안 된 얼굴로 바뀌면 N프레임 뒤 배지 해제
+
   function readJSON(key, fb) {
     try { var v = localStorage.getItem(key); return v ? JSON.parse(v) : fb; } catch (e) { return fb; }
   }
@@ -42,7 +51,7 @@
     records: (readJSON(K.records, []) || []).filter(function (r) {
       return r && r.name && r.date && (r.type === 'in' || r.type === 'out');
     }),
-    settings: Object.assign({ threshold: 0.5, sound: true, inputSize: 416 }, readJSON(K.settings, {}) || {}),
+    settings: Object.assign({ threshold: TH_DEFAULT, sound: true, inputSize: 416, thv: 0 }, readJSON(K.settings, {}) || {}),
     modelReady: false,
     modelLoading: false,
     cameraReady: false,
@@ -51,6 +60,9 @@
     scanType: null,
     scanToken: 0,
     recognized: null,
+    streak: null,          // 사전 인식 연속 일치 추적 { id, n }
+    missStreak: 0,         // 연속 미일치 프레임 수
+    thMigratedFrom: null,  // 옛 기준(0.50)에서 자동 조정된 경우 안내용
     rview: 'person',
     reg: { descriptor: null, thumb: null, name: '', busy: false, editing: null }
   };
@@ -58,6 +70,26 @@
   function saveMembers() { writeJSON(K.members, state.members); }
   function saveRecords() { writeJSON(K.records, state.records); }
   function saveSettings() { writeJSON(K.settings, state.settings); }
+
+  /* 옛 기기(localStorage)의 기본값 0.50 → 새 기준 0.40 자동 적용 + 범위 보정 */
+  function migrateSettings() {
+    var s = state.settings;
+    var ver = Number(s.thv) || 1;
+    var legacyDefault = Math.abs(Number(s.threshold) - 0.5) < 1e-9;
+    var changed = false;
+    if (ver < TH_VER && legacyDefault) {
+      s.threshold = TH_DEFAULT;
+      state.thMigratedFrom = 0.5;
+      changed = true;
+    }
+    s.thv = TH_VER;
+    var th = Number(s.threshold);
+    if (!isFinite(th)) th = TH_DEFAULT;
+    th = Math.round(Math.min(TH_MAX, Math.max(TH_MIN, th)) * 100) / 100;
+    if (th !== Number(s.threshold)) changed = true;
+    s.threshold = th;
+    if (changed) saveSettings();
+  }
 
   /* ---------------------------------------------------------
      1. 잡동사니
@@ -442,10 +474,13 @@
 
     state.mode = 'scan';
     state.scanType = type;
+    state.streak = null;
     var token = ++state.scanToken;
+    var typeLbl = type === 'in' ? '출근' : '퇴근';
 
-    $('#scanBadgeTxt').textContent = (type === 'in' ? '출근' : '퇴근') + ' 얼굴을 확인하는 중…';
+    $('#scanBadgeTxt').textContent = typeLbl + ' 얼굴을 확인하는 중…';
     $('#scanBadge').hidden = false;
+    showFaceScore(null, false);
     $('#camStage').classList.add('scanning');
     setHint('얼굴을 화면 가운데에 맞춰 주세요');
     setActionEnabled(false);
@@ -465,18 +500,33 @@
 
       if (!faces.length) {
         unmatched = 0;
+        state.streak = null;
+        $('#scanBadgeTxt').textContent = typeLbl + ' 얼굴을 확인하는 중…';
         setHint('얼굴을 화면 가운데에 맞춰 주세요');
       } else {
         var best = bestMatch(faces);
-        if (best && best.distance <= state.settings.threshold) {
-          finishScan(best.member, best.distance);
-          return;
+        var ok = !!(best && best.distance <= state.settings.threshold);
+        if (best) {
+          $('#scanBadgeTxt').textContent = typeLbl + ' 얼굴 확인 중 · ' +
+            (ok ? '오차 ' : '가장 가까운 오차 ') + best.distance.toFixed(2);
         }
-        unmatched++;
-        if (unmatched >= 4) {
-          setHint('등록된 얼굴이 아니에요 · 구성원에서 등록하세요', true);
+        if (ok) {
+          // 연속 2프레임 같은 사람일 때만 기록 (한 프레임 우연한 오인식 차단)
+          if (state.streak && state.streak.id === best.member.id) state.streak.n++;
+          else state.streak = { id: best.member.id, n: 1 };
+          if (state.streak.n >= PRE_CONFIRM_FRAMES) {
+            finishScan(best.member, best.distance);
+            return;
+          }
+          setHint('한 번 더 확인하는 중…');
         } else {
-          setHint('조금 더 가까이, 정면으로 봐 주세요');
+          state.streak = null;
+          unmatched++;
+          if (unmatched >= 4) {
+            setHint('등록된 얼굴이 아니에요 · 구성원에서 등록하세요', true);
+          } else {
+            setHint('조금 더 가까이, 정면으로 봐 주세요');
+          }
         }
       }
       await sleep(SCAN_MS);
@@ -497,7 +547,9 @@
     state.scanToken++;
     state.mode = 'idle';
     state.scanType = null;
+    state.streak = null;
     $('#scanBadge').hidden = true;
+    showFaceScore(null, false);
     $('#camStage').classList.remove('scanning');
     setActionEnabled(true);
     if (!keepHint) setHint('얼굴을 카메라에 비춰 주세요');
@@ -567,7 +619,7 @@
   /* =========================================================
      상시 얼굴 사전 인식 (얼굴 먼저 → 버튼)
      ========================================================= */
-  var PRE_MS = 520;            // 사전 인식 주기
+  var PRE_MS = 380;            // 사전 인식 주기(416 검출 + 2프레임 확인 고려)
   var RECOGNIZED_TTL = 3000;   // 버튼을 눌렀을 때 "방금 인식"으로 인정하는 시간
   var FACE_GONE_MS = 2000;     // 얼굴이 사라진 뒤 해제까지
   var preRunning = false;
@@ -608,20 +660,51 @@
     if (!preLoopActive()) return;
     var faces = [];
     try {
-      faces = await detectFaces(video, 320, 0.5);
+      faces = await detectFaces(video, PRE_INPUT_SIZE, 0.5);
     } catch (e) {
       return;
     }
-    if (!faces.length) { ageRecognized(); return; }
+    if (!preLoopActive()) return;
+    if (!faces.length) {
+      resetPreStreak();
+      showFaceScore(null, false);
+      ageRecognized();
+      return;
+    }
 
     var best = bestMatch(faces);
-    if (best && best.distance <= state.settings.threshold) {
-      var changed = !state.recognized || state.recognized.member.id !== best.member.id;
-      state.recognized = { member: best.member, distance: best.distance, at: Date.now(), lastSeen: Date.now() };
-      if (changed) paintRecognized();
+    var matched = !!(best && best.distance <= state.settings.threshold);
+
+    if (matched) {
+      state.missStreak = 0;
+      if (state.streak && state.streak.id === best.member.id) state.streak.n++;
+      else state.streak = { id: best.member.id, n: 1 };
+
+      var confirmed = state.streak.n >= PRE_CONFIRM_FRAMES;
+      var samePerson = state.recognized && state.recognized.member.id === best.member.id;
+
+      if (confirmed) {
+        state.recognized = { member: best.member, distance: best.distance, at: Date.now(), lastSeen: Date.now() };
+        if (samePerson && !$('#recBadge').hidden) paintRecognizedScore(best.distance);
+        else paintRecognized();
+        showFaceScore(null, false);   // 점수는 인식 배지 안에 표시
+      } else {
+        // 첫 프레임: 아직 확정 전 — 다른 사람 배지가 떠 있으면 즉시 내린다
+        if (state.recognized && !samePerson) clearRecognized();
+        showFaceScore(best.distance, false);
+      }
     } else {
-      ageRecognized();   // 얼굴은 있으나 등록된 사람이 아님
+      resetPreStreak();
+      state.missStreak++;
+      showFaceScore(best ? best.distance : null, true);
+      // 얼굴은 있는데 등록된 사람이 아님 → 잠시 뒤 배지 해제(다른 사람이 등록자로 기록되는 것 방지)
+      if (state.recognized && state.missStreak >= MISS_CLEAR_FRAMES) clearRecognized();
+      else if (!state.recognized) ageRecognized();
     }
+  }
+
+  function resetPreStreak() {
+    state.streak = null;
   }
 
   function ageRecognized() {
@@ -634,7 +717,26 @@
   function clearRecognized() {
     var had = !!state.recognized;
     state.recognized = null;
+    state.missStreak = 0;
     if (had) paintRecognized();
+  }
+
+  /* 카메라 위 작은 점수 표시 — 관리자가 현장에서 임계값을 판단할 수 있게 */
+  function showFaceScore(distance, unmatched) {
+    var el = $('#faceScore');
+    if (!el) return;
+    if (distance == null || !isFinite(distance)) { el.hidden = true; return; }
+    var d = Number(distance).toFixed(2);
+    el.hidden = false;
+    el.classList.toggle('warn', !!unmatched);
+    $('#faceScoreTxt').textContent = unmatched
+      ? '미등록 얼굴 · 가장 가까운 오차 ' + d
+      : '오차 ' + d + (state.streak && state.streak.n < PRE_CONFIRM_FRAMES ? ' · 확인 중' : '');
+  }
+
+  function paintRecognizedScore(distance) {
+    var sub = $('#recSub');
+    if (sub && isFinite(distance)) sub.textContent = '오차 ' + Number(distance).toFixed(2) + ' · 출근·퇴근 버튼을 누르세요';
   }
 
   function paintRecognized() {
@@ -643,7 +745,8 @@
     var fresh = rec && (Date.now() - rec.at) <= RECOGNIZED_TTL;
     if (rec) {
       $('#recTxt').textContent = rec.member.name + '님 인식됨';
-      $('#recSub').textContent = '출근·퇴근 버튼을 누르세요';
+      paintRecognizedScore(rec.distance);
+      if (!isFinite(rec.distance)) $('#recSub').textContent = '출근·퇴근 버튼을 누르세요';
       badge.hidden = false;
       $('#btnIn').classList.add('is-ready');
       $('#btnOut').classList.add('is-ready');
@@ -1443,16 +1546,34 @@
      10. 설정 · 백업
      --------------------------------------------------------- */
   function syncSettingsUI() {
-    $('#thRange').value = state.settings.threshold;
-    $('#thVal').textContent = Number(state.settings.threshold).toFixed(2);
+    var th = Number(state.settings.threshold);
+    if (!isFinite(th)) th = TH_DEFAULT;
+    $('#thRange').min = TH_MIN;
+    $('#thRange').max = TH_MAX;
+    $('#thRange').step = '0.01';
+    $('#thRange').value = th;
+    $('#thVal').textContent = th.toFixed(2);
+    var note = $('#thNote');
+    if (note) {
+      if (state.thMigratedFrom != null) {
+        note.hidden = false;
+        note.textContent = '예전 기준 ' + Number(state.thMigratedFrom).toFixed(2) + ' → 새 기준 ' + th.toFixed(2) +
+          ' 로 자동으로 엄격하게 바꿨어요. 다른 사람이 자꾸 인식되면 0.02씩 더 낮춰 보세요.';
+      } else {
+        note.hidden = true;
+        note.textContent = '';
+      }
+    }
     $('#chkSound').checked = !!state.settings.sound;
     $('#btnSound').classList.toggle('is-off', !state.settings.sound);
     $('#btnSound').textContent = state.settings.sound ? '🔔' : '🔕';
   }
   $('#thRange').addEventListener('input', function () {
     state.settings.threshold = Number(this.value);
+    state.settings.thv = TH_VER;
+    state.thMigratedFrom = null;
     $('#thVal').textContent = state.settings.threshold.toFixed(2);
-    saveSettings();
+    saveSettings(); syncSettingsUI();
   });
   $('#chkSound').addEventListener('change', function () {
     state.settings.sound = this.checked;
@@ -1517,7 +1638,12 @@
   function applyRestore(data) {
     state.members = (data.members || []).filter(function (m) { return m && m.name && Array.isArray(m.descriptor); });
     state.records = (data.records || []).filter(function (r) { return r && r.name && r.date; });
-    if (data.settings) state.settings = Object.assign(state.settings, data.settings);
+    if (data.settings) {
+      var rs = Object.assign({}, data.settings);
+      if (rs.thv == null) delete state.settings.thv;   // 예전 백업: 0.50은 옛 기본값으로 보고 새 기준 적용
+      state.settings = Object.assign(state.settings, rs);
+      migrateSettings();
+    }
 
     // 새 기기(기본 비밀번호 상태)에서 복원할 때만 백업 시점 비밀번호를 가져옵니다.
     if (data.lock && data.lock.h && lockCfg.isDefault) {
@@ -1925,6 +2051,7 @@
   });
 
   function init() {
+    migrateSettings();
     tickClock();
     setInterval(tickClock, 1000);
     syncSettingsUI();
@@ -1947,6 +2074,8 @@
       state: state,
       detectFaces: detectFaces,
       bestMatch: bestMatch,
+      preStep: preStep,
+      showFaceScore: showFaceScore,
       normalize: normalizeDescriptor,
       addRecord: addRecord,
       dayRows: dayRows,

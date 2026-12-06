@@ -81,6 +81,10 @@
 
             <div class="cam-hint" id="camHint">얼굴을 화면 가운데에 맞춰 주세요</div>
 
+            <div class="face-score" id="faceScore" hidden>
+              <span id="faceScoreTxt">오차 0.00</span>
+            </div>
+
             <div class="rec-badge" id="recBadge" hidden>
               <span class="rec-ico" aria-hidden="true">✓</span>
               <span class="rec-txt" id="recTxt">인식됨</span>
@@ -195,10 +199,12 @@
           <div class="setting-row">
             <div class="setting-label">
               <strong>인식 민감도</strong>
-              <span>현재 <b id="thVal">0.50</b> · 낮을수록 엄격(다른 사람과 덜 헷갈림), 높을수록 잘 알아봄</span>
+              <span>현재 <b id="thVal">0.40</b> · 낮을수록 엄격(다른 사람 차단, 추천 0.36~0.42) · 높을수록 관대</span>
             </div>
-            <input class="range" id="thRange" type="range" min="0.35" max="0.65" step="0.01" value="0.50">
+            <input class="range" id="thRange" type="range" min="0.25" max="0.60" step="0.01" value="0.40">
           </div>
+          <p class="setting-hint">카메라 위 작은 숫자(오차)가 지금 얼굴과 등록된 얼굴의 차이입니다. 내 얼굴이 0.3대인데 다른 사람이 인식되면 0.02씩 낮춰 보세요.</p>
+          <p class="setting-hint th-note" id="thNote" hidden></p>
 
           <div class="setting-row">
             <div class="setting-label">

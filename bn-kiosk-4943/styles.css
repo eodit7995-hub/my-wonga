@@ -257,6 +257,23 @@ button { cursor: pointer; }
 .rec-txt { font-size: clamp(17px, 2.2vw, 23px); font-weight: 900; letter-spacing: -.4px; }
 .rec-sub { font-size: 12.5px; font-weight: 700; opacity: .88; }
 
+/* 인식 오차(유클리드 거리) 작은 보조 표시 */
+.face-score {
+  position: absolute; top: 12px; left: 12px;
+  display: inline-flex; align-items: center; gap: 6px;
+  max-width: calc(100% - 24px);
+  background: rgba(8, 20, 16, .5);
+  color: rgba(255, 255, 255, .86);
+  font-size: 11.5px; font-weight: 700; letter-spacing: -.1px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  backdrop-filter: blur(5px);
+  pointer-events: none;
+}
+.face-score[hidden] { display: none; }
+.face-score.warn { background: rgba(150, 82, 0, .62); color: #fff; }
+
 .cam-placeholder {
   position: absolute; inset: 0;
   display: grid; place-content: center; justify-items: center;
@@ -612,6 +629,12 @@ table.tbl .t-none { color: #b6bfbb; }
 .setting-label strong { font-size: 14.5px; display: block; }
 .setting-label span { font-size: 12.5px; color: var(--muted); line-height: 1.45; display: block; margin-top: 2px; }
 .range { width: min(46vw, 260px); accent-color: var(--brand); height: 28px; }
+.setting-hint {
+  margin: 6px 0 0; font-size: 11.5px; line-height: 1.5; color: var(--muted);
+  background: var(--surface-2); border-radius: 8px; padding: 7px 10px;
+}
+.setting-hint.th-note { color: #8a5a00; background: #fff6e2; margin-top: 8px; }
+.setting-hint[hidden] { display: none; }
 
 .switch { position: relative; display: inline-block; width: 54px; height: 32px; flex: 0 0 auto; }
 .switch input { opacity: 0; width: 0; height: 0; }
