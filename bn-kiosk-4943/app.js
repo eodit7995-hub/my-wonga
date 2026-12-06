@@ -121,6 +121,11 @@
     if (min == null) return '';
     return Math.floor(min / 60) + ':' + pad2(min % 60);
   }
+  /* 분 → HH:MM (오늘 기록 표시용) */
+  function fmtHm(min) {
+    if (min == null) return '';
+    return pad2(Math.floor(min / 60)) + ':' + pad2(min % 60);
+  }
 
   var toastWrap = $('#toastWrap');
   function toast(msg, kind) {
@@ -790,18 +795,44 @@
     startScan(type);
   }
 
-  /* 오늘 기록 */
+  /* 오늘 기록 — 구성원별 한 줄: [출] 이름 시각 · [퇴] 이름 시각 */
   function renderToday() {
     var strip = $('#todayStrip');
     var p = nowParts();
-    var todays = state.records.filter(function (r) { return r.date === p.date; })
-      .sort(function (a, b) { return b.ts - a.ts; });
-    if (!todays.length) {
+    var list = state.members.map(function (m) {
+      return { memberId: m.id, name: m.name, inT: null, outT: null };
+    });
+    state.records.forEach(function (r) {
+      if (r.date !== p.date) return;
+      var slot = null;
+      for (var i = 0; i < list.length; i++) {
+        var x = list[i];
+        if ((r.memberId && x.memberId === r.memberId) || x.name === r.name) { slot = x; break; }
+      }
+      // 구성원에서 지운 사람의 오늘 기록도 한 줄로 보여 준다
+      if (!slot) {
+        slot = { memberId: r.memberId || null, name: r.name, inT: null, outT: null };
+        list.push(slot);
+      }
+      var tp = (typeof r.hh === 'number' && typeof r.mm === 'number') ? { hh: r.hh, mm: r.mm } : parseHM(r.time);
+      if (!tp) return;
+      var t = tp.hh * 60 + tp.mm;
+      if (r.type === 'in') { if (slot.inT === null || t < slot.inT) slot.inT = t; }
+      else if (slot.outT === null || t > slot.outT) slot.outT = t;
+    });
+
+    if (!list.length) {
       strip.innerHTML = '<span class="empty-mini">아직 오늘 기록이 없어요</span>';
     } else {
-      strip.innerHTML = todays.map(function (r) {
-        return '<span class="chip ' + r.type + '"><span class="k">' + (r.type === 'in' ? '출' : '퇴') + '</span>' +
-          '<b>' + esc(r.name) + '</b><span class="t">' + r.time + '</span></span>';
+      strip.innerHTML = list.map(function (s) {
+        var inT = s.inT === null ? '—' : fmtHm(s.inT);
+        var outT = s.outT === null ? '—' : fmtHm(s.outT);
+        return '<div class="today-line">' +
+          '<span class="chip in' + (s.inT === null ? ' is-none' : '') + '"><span class="k">출</span>' +
+            '<b>' + esc(s.name) + '</b><span class="t">' + inT + '</span></span>' +
+          '<span class="chip out' + (s.outT === null ? ' is-none' : '') + '"><span class="k">퇴</span>' +
+            '<b>' + esc(s.name) + '</b><span class="t">' + outT + '</span></span>' +
+          '</div>';
       }).join('');
     }
     $('#setupBanner').hidden = state.members.length > 0;

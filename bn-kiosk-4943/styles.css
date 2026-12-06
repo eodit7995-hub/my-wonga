@@ -380,11 +380,16 @@ button { cursor: pointer; }
 .today-head strong { font-size: 14px; color: var(--ink-2); }
 .today-head span { font-size: 12.5px; color: var(--muted); font-weight: 700; }
 .today-strip {
-  display: flex; gap: 8px; overflow-x: auto;
+  display: flex; flex-direction: column; gap: 6px;
+  max-height: 190px; overflow-y: auto;
   padding-bottom: 2px;
   scrollbar-width: none;
 }
 .today-strip::-webkit-scrollbar { display: none; }
+/* 구성원 한 명당 한 줄: 출근 칩 + 퇴근 칩 */
+.today-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.chip.is-none { opacity: .55; }
+.chip.is-none .k { background: #c3ccc8; }
 .chip {
   flex: 0 0 auto;
   display: inline-flex; align-items: center; gap: 7px;
@@ -432,7 +437,7 @@ button { cursor: pointer; }
   .act-ico { width: 62px; height: 62px; }
   .act-sub { display: block; font-size: 12.5px; font-weight: 700; opacity: .82; }
   .today-card { grid-column: 2; }
-  .today-strip { flex-wrap: wrap; max-height: 96px; overflow-y: auto; }
+  .today-strip { max-height: 150px; overflow-y: auto; }
 }
 
 /* ---------------- 공통 카드/판넬 ---------------- */
