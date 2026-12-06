@@ -21,7 +21,6 @@
   var DOW = ['일', '월', '화', '수', '목', '금', '토'];
   var SCAN_MS = 220;          // 인식 주기
   var SCAN_TIMEOUT = 22000;   // 인식 제한 시간
-  var DUP_WINDOW = 120000;    // 같은 구분 중복 방지(2분)
 
   /* 인식 정밀도·엄격도 기준 (오인식 차단) */
   var TH_DEFAULT = 0.40;        // 기본 임계값 — 유클리드 거리, 낮을수록 엄격
@@ -428,16 +427,25 @@
   /* ---------------------------------------------------------
      6. 기록
      --------------------------------------------------------- */
+  /* 그 날짜·구성원의 같은 구분(출근/퇴근) 기록 찾기 — 없으면 null */
+  function sameTypeRecord(dateStr, member, type) {
+    var found = null;
+    state.records.forEach(function (r) {
+      if (r.date !== dateStr || r.type !== type) return;
+      if (!((member.id && r.memberId === member.id) || r.name === member.name)) return;
+      if (!found) { found = r; return; }
+      // 출근은 가장 이른 시각, 퇴근은 가장 늦은 시각을 안내한다(표에 보이는 값과 같게)
+      if (type === 'in' ? (r.ts || 0) < (found.ts || 0) : (r.ts || 0) > (found.ts || 0)) found = r;
+    });
+    return found;
+  }
+
   function addRecord(member, type) {
     var p = nowParts();
-    // 같은 사람이 같은 구분을 2분 안에 다시 찍은 경우 중복 저장하지 않음
-    var last = null;
-    for (var i = state.records.length - 1; i >= 0; i--) {
-      var r = state.records[i];
-      if (r.memberId === member.id && r.type === type) { last = r; break; }
-    }
-    if (last && last.date === p.date && (p.ts - last.ts) < DUP_WINDOW) {
-      return { dup: true, record: last };
+    // 하루 1출근·1퇴근 — 오늘 같은 구분을 이미 찍었으면 새로 저장하지 않는다
+    var today = sameTypeRecord(p.date, member, type);
+    if (today) {
+      return { dup: true, sameDay: true, record: today };
     }
     var rec = {
       id: uid(), memberId: member.id, name: member.name, type: type,
@@ -568,8 +576,11 @@
     var rec = res.record;
     clearRecognized();
 
+    var lbl = type === 'in' ? '출근' : '퇴근';
     if (res.dup) {
-      toast(member.name + '님 ' + (type === 'in' ? '출근' : '퇴근') + '은 ' + rec.time + '에 이미 기록했어요');
+      toast(res.sameDay
+        ? member.name + '님은 오늘 이미 ' + lbl + '했어요 (' + rec.time + ')'
+        : member.name + '님 ' + lbl + '은 ' + rec.time + '에 이미 기록했어요');
     } else {
       playDing();
     }
@@ -577,8 +588,10 @@
       kind: res.dup ? 'info' : (type === 'in' ? 'ok' : 'out'),
       icon: res.dup ? 'i' : '✓',
       name: member.name + '님',
-      type: res.dup ? ((type === 'in' ? '출근' : '퇴근') + '은 이미 기록됨') : ((type === 'in' ? '출근' : '퇴근') + ' 완료!'),
-      time: rec.date + ' ' + rec.time
+      type: res.dup
+        ? (res.sameDay ? '오늘 이미 ' + lbl + '했어요' : lbl + '은 이미 기록됨')
+        : (lbl + ' 완료!'),
+      time: res.sameDay ? '기록 시각 ' + rec.time : rec.date + ' ' + rec.time
     });
     renderToday();
     renderRecordsIfVisible();
@@ -634,6 +647,7 @@
       $('#pinOverlay').hidden === true &&
       $('#delPinOverlay').hidden === true &&
       $('#editOverlay').hidden === true &&
+      $('#addOverlay').hidden === true &&
       $('#view-kiosk').classList.contains('is-active') &&
       document.visibilityState === 'visible';
   }
@@ -1218,6 +1232,149 @@
   $('#editOverlay').addEventListener('click', function (e) {
     if (e.target === $('#editOverlay')) closeEditModal();
   });
+
+  /* ---------------------------------------------------------
+     8-2. 기록 직접 등록 (관리자가 빠뜨린 출퇴근을 새로 넣기)
+     --------------------------------------------------------- */
+  function openAddRecordModal() {
+    if (!state.members.length) {
+      toast('먼저 구성원에서 이름과 얼굴을 등록해 주세요.', 'bad');
+      return;
+    }
+    var p = nowParts();
+    var sel = $('#addMember');
+    var keep = sel.value;
+    sel.innerHTML = state.members.map(function (m) {
+      return '<option value="' + esc(m.id) + '">' + esc(m.name) + '</option>';
+    }).join('');
+    if (keep && state.members.some(function (m) { return m.id === keep; })) sel.value = keep;
+    $('#addDate').value = p.date;
+    $('#addIn').value = '';
+    $('#addOut').value = '';
+    var msg = $('#addMsg');
+    msg.textContent = '출근·퇴근 중 하나만 넣어도 됩니다. 같은 날 같은 구분 기록이 있으면 그 시각으로 바뀩니다.';
+    msg.className = 'reg-msg';
+    $('#addOverlay').hidden = false;
+    stopPreLoop();
+    setTimeout(function () { sel.focus(); }, 120);
+  }
+
+  function closeAddRecordModal() {
+    $('#addOverlay').hidden = true;
+    preLoopKick();
+  }
+
+  function addError(t) {
+    var msg = $('#addMsg');
+    msg.textContent = t;
+    msg.className = 'reg-msg bad';
+  }
+
+  /* YYYY-MM-DD → { y, m, d, dow, date } (없거나 잘못된 날짜면 null) */
+  function dateParts(s) {
+    var m = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec(String(s == null ? '' : s).trim());
+    if (!m) return null;
+    var y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+    var dt = new Date(y, mo - 1, d);
+    if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
+    return { y: y, m: mo, d: d, dow: dt.getDay(), date: y + '-' + pad2(mo) + '-' + pad2(d) };
+  }
+
+  /* 그 날짜·구성원의 같은 구분 기록이 있으면 시각을 갱신하고, 없으면 새로 만든다 */
+  function upsertRecord(member, base, type, p) {
+    var rec = null;
+    for (var i = 0; i < state.records.length; i++) {
+      var r = state.records[i];
+      if (r.date !== base.date || r.type !== type) continue;
+      if (!((member.id && r.memberId === member.id) || r.name === member.name)) continue;
+      rec = r;
+      break;
+    }
+    if (rec) {
+      rec.memberId = member.id;
+      rec.name = member.name;
+      rec.hh = p.hh; rec.mm = p.mm; rec.time = p.time;
+      rec.ts = recTs(base, p);
+      return { rec: rec, created: false };
+    }
+    var nr = {
+      id: uid(), memberId: member.id, name: member.name, type: type,
+      y: base.y, m: base.m, d: base.d, date: base.date, dow: base.dow,
+      hh: p.hh, mm: p.mm, time: p.time, ts: recTs(base, p)
+    };
+    state.records.push(nr);
+    return { rec: nr, created: true };
+  }
+
+  function saveAddRecord() {
+    var sel = $('#addMember');
+    var member = sel ? state.members.filter(function (m) { return m.id === sel.value; })[0] : null;
+    if (!member) return addError('구성원을 선택해 주세요.');
+    var base = dateParts($('#addDate').value);
+    if (!base) return addError('날짜를 선택해 주세요.');
+
+    var inV = String($('#addIn').value || '').trim();
+    var outV = String($('#addOut').value || '').trim();
+    if (!inV && !outV) return addError('출근 시각과 퇴근 시각 중 하나 이상 넣어 주세요.');
+    var inP = inV ? parseHM(inV) : null;
+    var outP = outV ? parseHM(outV) : null;
+    if (inV && !inP) return addError('출근 시각을 HH:MM 형식으로 입력해 주세요. (예: 09:30)');
+    if (outV && !outP) return addError('퇴근 시각을 HH:MM 형식으로 입력해 주세요. (예: 18:00)');
+
+    var created = 0, updated = 0;
+    if (inP) { var a = upsertRecord(member, base, 'in', inP); if (a.created) created++; else updated++; }
+    if (outP) { var b = upsertRecord(member, base, 'out', outP); if (b.created) created++; else updated++; }
+    saveRecords();
+    renderToday();
+    renderStorageInfo();
+    closeAddRecordModal();
+
+    /* 저장한 달을 바로 보여 준다 */
+    renderRecords();
+    var selY = $('#selYear'), selM = $('#selMonth');
+    if (selY && selM) {
+      selY.value = String(base.y);
+      selM.value = String(base.m);
+      renderRecords();
+    }
+
+    var parts = [];
+    if (created) parts.push(created + '건 등록');
+    if (updated) parts.push(updated + '건 수정');
+    toast(member.name + '님 ' + base.m + '월 ' + base.d + '일 기록 ' + parts.join(' · ') + '했어요');
+  }
+
+  $('#btnAddRecord').addEventListener('click', function () {
+    if (!state.members.length) {
+      toast('먼저 구성원에서 이름과 얼굴을 등록해 주세요.', 'bad');
+      return;
+    }
+    askPin({
+      title: '기록 직접 등록',
+      msg: '빠뜨린 출퇴근을 관리자가 직접 넣으려면 접근 비밀번호를 입력하세요.',
+      yesLabel: '등록',
+      brand: true
+    }, openAddRecordModal);
+  });
+
+  $('#addOverlay').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-addclear]');
+    if (b) {
+      var inp = $('#' + b.getAttribute('data-addclear'));
+      if (inp) { inp.value = ''; inp.focus(); }
+      var msg = $('#addMsg');
+      msg.textContent = '출근·퇴근 중 하나만 넣어도 됩니다.';
+      msg.className = 'reg-msg';
+      return;
+    }
+    if (e.target === $('#addOverlay')) closeAddRecordModal();
+  });
+  $('#addOverlay').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); saveAddRecord(); }
+  });
+  $('#addSave').addEventListener('click', saveAddRecord);
+  $('#addCancel').addEventListener('click', closeAddRecordModal);
+  $('#addClose').addEventListener('click', closeAddRecordModal);
 
   function stat(label, val, unit) {
     return '<div class="stat"><div class="lbl">' + label + '</div><div class="val">' + val + '<small>' + unit + '</small></div></div>';
@@ -1845,6 +2002,7 @@
     if (!$('#pinOverlay').hidden) $('#pinOverlay').hidden = true;
     if (!$('#editOverlay').hidden) $('#editOverlay').hidden = true;
     editCtx = null;
+    if (!$('#addOverlay').hidden) $('#addOverlay').hidden = true;
     membersUnlocked = false;
     stopCamera();
     pinBuf = '';
@@ -2078,6 +2236,11 @@
       showFaceScore: showFaceScore,
       normalize: normalizeDescriptor,
       addRecord: addRecord,
+      sameTypeRecord: sameTypeRecord,
+      upsertRecord: upsertRecord,
+      renderRecords: renderRecords,
+      saveAddRecord: saveAddRecord,
+      openAddRecord: openAddRecordModal,
       dayRows: dayRows,
       buildCSV: buildCSV,
       makeThumb: makeThumb,
