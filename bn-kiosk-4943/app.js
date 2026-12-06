@@ -43,6 +43,8 @@
     }
   }
 
+  var savedSettings = Object.assign({ threshold: TH_DEFAULT, sound: true, inputSize: 416, thv: 0 }, readJSON(K.settings, {}) || {});
+
   var state = {
     members: (readJSON(K.members, []) || []).filter(function (m) {
       return m && m.name && Array.isArray(m.descriptor) && m.descriptor.length === 128;
@@ -50,7 +52,7 @@
     records: (readJSON(K.records, []) || []).filter(function (r) {
       return r && r.name && r.date && (r.type === 'in' || r.type === 'out');
     }),
-    settings: Object.assign({ threshold: TH_DEFAULT, sound: true, inputSize: 416, thv: 0 }, readJSON(K.settings, {}) || {}),
+    settings: savedSettings,
     modelReady: false,
     modelLoading: false,
     cameraReady: false,
@@ -82,6 +84,8 @@
       changed = true;
     }
     s.thv = TH_VER;
+    // 효과음은 항상 켜짐으로 고정 (옛 버전에서 꺼 둔 값도 저장소에서 true로 교정)
+    if (s.sound !== true) { s.sound = true; changed = true; }
     var th = Number(s.threshold);
     if (!isFinite(th)) th = TH_DEFAULT;
     th = Math.round(Math.min(TH_MAX, Math.max(TH_MIN, th)) * 100) / 100;
@@ -416,14 +420,12 @@
     o.start(t0); o.stop(t0 + dur + 0.03);
   }
   function playDing() {
-    if (!state.settings.sound) return;
     var ctx = audioCtx(); if (!ctx) return;
     tone(ctx, 1046.5, 0, 0.55, 'sine', 0.22);
     tone(ctx, 1568.0, 0.005, 0.35, 'sine', 0.08);
     tone(ctx, 784.0, 0.17, 0.7, 'sine', 0.2);
   }
   function playBuzz() {
-    if (!state.settings.sound) return;
     var ctx = audioCtx(); if (!ctx) return;
     tone(ctx, 320, 0, 0.14, 'square', 0.09);
     tone(ctx, 240, 0.16, 0.22, 'square', 0.09);
@@ -1752,9 +1754,6 @@
         note.textContent = '';
       }
     }
-    $('#chkSound').checked = !!state.settings.sound;
-    $('#btnSound').classList.toggle('is-off', !state.settings.sound);
-    $('#btnSound').textContent = state.settings.sound ? '🔔' : '🔕';
   }
   $('#thRange').addEventListener('input', function () {
     state.settings.threshold = Number(this.value);
@@ -1763,17 +1762,6 @@
     $('#thVal').textContent = state.settings.threshold.toFixed(2);
     saveSettings(); syncSettingsUI();
   });
-  $('#chkSound').addEventListener('change', function () {
-    state.settings.sound = this.checked;
-    saveSettings(); syncSettingsUI();
-    if (this.checked) playDing();
-  });
-  $('#btnSound').addEventListener('click', function () {
-    state.settings.sound = !state.settings.sound;
-    saveSettings(); syncSettingsUI();
-    if (state.settings.sound) playDing();
-  });
-
   $('#btnFull').addEventListener('click', function () {
     if (!document.fullscreenElement) {
       (document.documentElement.requestFullscreen || function () {}).call(document.documentElement);
