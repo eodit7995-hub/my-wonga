@@ -176,6 +176,7 @@
   function switchView(name) {
     if (state.mode === 'scan') stopScan(true);
     if (name !== 'members') membersUnlocked = false;   // 구성원 탭을 나가면 다시 잠금
+    if (name !== 'records') recordsUnlocked = false;   // 기록 보기 탭을 나가면 다시 잠금
     if (name !== 'kiosk') { stopPreLoop(); }
     document.querySelectorAll('.tab').forEach(function (t) {
       var on = t.dataset.view === name;
@@ -208,9 +209,28 @@
     });
   }
 
+  /* 기록 보기 탭도 관리자 비밀번호를 통과해야 열린다(출퇴근 기록 열람·수정 보호) */
+  var recordsUnlocked = false;
+  function openRecordsTab() {
+    if (recordsUnlocked) {
+      switchView('records');
+      return;
+    }
+    askPin({
+      title: '기록 보기 잠금',
+      msg: '출퇴근 기록은 관리자만 볼 수 있어요. 접근 비밀번호를 입력하세요.',
+      yesLabel: '열기',
+      brand: true
+    }, function () {
+      recordsUnlocked = true;
+      switchView('records');
+    });
+  }
+
   document.querySelectorAll('.tab').forEach(function (t) {
     t.addEventListener('click', function () {
       if (t.dataset.view === 'members') { openMembersTab(); return; }
+      if (t.dataset.view === 'records') { openRecordsTab(); return; }
       switchView(t.dataset.view);
     });
   });
@@ -2548,6 +2568,7 @@
     editCtx = null;
     if (!$('#addOverlay').hidden) $('#addOverlay').hidden = true;
     membersUnlocked = false;
+    recordsUnlocked = false;
     stopCamera();
     pinBuf = '';
     renderPinDots();
