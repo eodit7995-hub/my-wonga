@@ -940,6 +940,12 @@ table.tbl .t-none { color: #b6bfbb; }
   .stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .reg-modal .modal-body { grid-template-columns: 1fr; }
 
+  /* 기록 표: 폰 폭(390)에서도 수정·삭제 열까지 잘리지 않게 조밀하게 */
+  table.tbl { font-size: 13px; }
+  table.tbl th, table.tbl td { padding: 9px 6px; }
+  .edit-btn, .del-btn { padding: 6px 8px; font-size: 12px; }
+  .act-cell .edit-btn + .del-btn { margin-left: 4px; }
+
   /* 민감도 조절: 좁은 화면에서는 설명이 한 줄로 펴지고 슬라이더가 아래로 내려간다 */
   .th-row { flex-wrap: wrap; gap: 8px 18px; }
   .th-row .setting-label { flex: 1 1 100%; }
