@@ -175,7 +175,7 @@
 
   function switchView(name) {
     if (state.mode === 'scan') stopScan(true);
-    if (name !== 'members') membersUnlocked = false;   // 직원 탭을 나가면 다시 잠금
+    if (name !== 'members') membersUnlocked = false;   // 설정 탭을 나가면 다시 잠금
     if (name !== 'records') recordsUnlocked = false;   // 기록 탭을 나가면 다시 잠금
     if (name !== 'kiosk') { stopPreLoop(); }
     document.querySelectorAll('.tab').forEach(function (t) {
@@ -190,7 +190,7 @@
     if (name === 'members') { renderMembers(); renderStorageInfo(); }
     if (name === 'kiosk') { renderToday(); startCamera(); preLoopKick(); }
   }
-  /* 직원 탭은 관리자 비밀번호를 통과해야 열린다(설정·직원 변경 보호) */
+  /* 설정 탭은 관리자 비밀번호를 통과해야 열린다(직원 등록·설정 변경 보호) */
   var membersUnlocked = false;
   function openMembersTab() {
     if (membersUnlocked) {
@@ -199,7 +199,7 @@
       return;
     }
     askPin({
-      title: '직원 · 설정 잠금',
+      title: '설정 잠금',
       msg: '직원 등록과 설정은 관리자만 바꿀 수 있어요. 접근 비밀번호를 입력하세요.',
       yesLabel: '열기',
       brand: true
@@ -496,7 +496,7 @@
   async function startScan(type) {
     if (state.mode !== 'idle') return;
     if (state.members.length === 0) {
-      toast('먼저 직원 탭에서 이름과 얼굴을 등록해 주세요.', 'bad');
+      toast('먼저 설정 탭에서 이름과 얼굴을 등록해 주세요.', 'bad');
       return;
     }
     if (!state.modelReady) {
@@ -559,7 +559,7 @@
           state.streak = null;
           unmatched++;
           if (unmatched >= 4) {
-            setHint('등록된 얼굴이 아니에요 · 직원 탭에서 등록하세요', true);
+            setHint('등록된 얼굴이 아니에요 · 설정 탭에서 등록하세요', true);
           } else {
             setHint('조금 더 가까이, 정면으로 봐 주세요');
           }
@@ -1312,7 +1312,7 @@
      --------------------------------------------------------- */
   function openAddRecordModal() {
     if (!state.members.length) {
-      toast('먼저 직원 탭에서 이름과 얼굴을 등록해 주세요.', 'bad');
+      toast('먼저 설정 탭에서 이름과 얼굴을 등록해 주세요.', 'bad');
       return;
     }
     var p = nowParts();
@@ -1422,7 +1422,7 @@
 
   $('#btnAddRecord').addEventListener('click', function () {
     if (!state.members.length) {
-      toast('먼저 직원 탭에서 이름과 얼굴을 등록해 주세요.', 'bad');
+      toast('먼저 설정 탭에서 이름과 얼굴을 등록해 주세요.', 'bad');
       return;
     }
     askPin({
