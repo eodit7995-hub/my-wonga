@@ -668,15 +668,12 @@ table.tbl .t-none { color: #b6bfbb; }
 .switch input:checked + .slider::before { transform: translateX(22px); }
 .danger-row { border-top: 1px solid var(--line); }
 
-/* 구글 드라이브 백업 */
-.gas-field { margin-bottom: 10px; }
-.gas-field .input { font-size: 14px; font-weight: 600; }
-.gas-actions { justify-content: flex-start; margin-bottom: 8px; }
-.gas-help { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
-.gas-help summary { cursor: pointer; font-size: 13px; font-weight: 800; color: var(--ink-2); }
-.gas-help ol { margin: 8px 0 0; padding-left: 20px; font-size: 12.5px; color: var(--ink-2); line-height: 1.7; }
-.gas-help b { color: var(--ink); }
-.gas-note { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+/* 접이식 도움말 상자 */
+.help-box { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+.help-box summary { cursor: pointer; font-size: 13px; font-weight: 800; color: var(--ink-2); }
+.help-box ol { margin: 8px 0 0; padding-left: 20px; font-size: 12.5px; color: var(--ink-2); line-height: 1.7; }
+.help-box b { color: var(--ink); }
+.help-note { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
 
 /* 텔레그램 실시간 알림 */
 .tg-field { margin-bottom: 6px; }

@@ -10,7 +10,7 @@
 <meta name="description" content="백년식당 얼굴인식 출퇴근 키오스크">
 <title>백년식당 출퇴근</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%230f6b57'/%3E%3Ccircle cx='32' cy='25' r='9' fill='%23fff'/%3E%3Cpath d='M15 55c0-9 7.6-16 17-16s17 7 17 16z' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=2026-12-07b">
+<link rel="stylesheet" href="styles.css?v=2026-12-07c">
 </head>
 <body>
 <div class="app">
@@ -153,8 +153,8 @@
             <button class="btn btn-ghost" id="btnAddRecord" type="button">
               <span aria-hidden="true">＋</span> 기록 직접 등록
             </button>
-            <button class="btn btn-brand" id="btnCsv" type="button">
-              <span aria-hidden="true">⬇</span> 엑셀(CSV) 저장
+            <button class="btn btn-brand" id="btnXlsx" type="button">
+              <span aria-hidden="true">📊</span> 엑셀 다운로드
             </button>
           </div>
         </div>
@@ -163,7 +163,7 @@
 
         <div class="card" id="recordsBody"></div>
 
-        <p class="note">※ 기록은 이 태블릿(브라우저)에 저장됩니다. 기기를 바꾸거나 브라우저 데이터를 지우면 사라지니, 가끔 <b>구성원 → 전체 백업</b>으로 파일을 받아 두세요.</p>
+        <p class="note">※ 기록은 이 태블릿(브라우저)에 저장됩니다. 기기를 바꾸거나 브라우저 데이터를 지우면 사라지니, 가끔 <b>📊 엑셀 다운로드</b>로 근무 기록을 받아 두고 <b>구성원 → ⬇ 백업 파일</b>도 보관해 두세요.</p>
       </div>
     </section>
 
@@ -209,12 +209,22 @@
 
           <div class="setting-row">
             <div class="setting-label">
-              <strong>데이터 백업 / 복원</strong>
-              <span>구성원 얼굴과 모든 출퇴근 기록을 파일 하나로 보관합니다.</span>
+              <strong>출퇴근 엑셀 다운로드</strong>
+              <span>전체 기간 출퇴근을 일별 근무시간·시급 계산용 엑셀(.xlsx)로 받습니다.</span>
             </div>
             <div class="btn-row">
-              <button class="btn btn-ghost" id="btnBackup" type="button">⬇ 전체 백업</button>
-              <button class="btn btn-ghost" id="btnRestore" type="button">⬆ 백업 복원</button>
+              <button class="btn btn-brand" id="btnXlsxAll" type="button">📊 엑셀 다운로드</button>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-label">
+              <strong>기기 교체용 백업 / 복원</strong>
+              <span>구성원 얼굴과 모든 출퇴근 기록을 파일 하나(JSON)로 보관합니다.</span>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-ghost btn-sm" id="btnBackup" type="button">⬇ 백업 파일</button>
+              <button class="btn btn-ghost btn-sm" id="btnRestore" type="button">⬆ 복원</button>
               <input type="file" id="fileRestore" accept="application/json,.json" hidden>
             </div>
           </div>
@@ -237,38 +247,6 @@
             </div>
             <button class="btn btn-danger-ghost" id="btnClearRecords" type="button">기록 모두 지우기</button>
           </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h2>☁️ 구글 드라이브 백업</h2>
-              <p class="card-sub">기기를 바꾸거나 브라우저를 정리해도 구글 드라이브에서 그대로 되살립니다.</p>
-            </div>
-          </div>
-
-          <label class="field gas-field">
-            <span>Google Apps Script 웹 앱 URL</span>
-            <input class="input" id="gasUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…………/exec">
-          </label>
-
-          <div class="btn-row gas-actions">
-            <button class="btn btn-ghost" id="btnGasSave" type="button">URL 저장</button>
-            <button class="btn btn-brand" id="btnGasBackup" type="button">☁️ 지금 백업</button>
-            <button class="btn btn-ghost" id="btnGasRestore" type="button">☁️ 복원</button>
-          </div>
-          <p class="reg-msg" id="gasMsg">아직 백업한 적이 없어요.</p>
-
-          <details class="gas-help">
-            <summary>처음 한 번만: 연결 방법 4단계</summary>
-            <ol>
-              <li><b>script.google.com</b> → 새 프로젝트 → <b>google-drive-backup.gs</b> 코드를 붙여넣고 저장</li>
-              <li><b>배포 → 새 배포 → 유형: 웹 앱</b> · 실행 계정 <b>나</b> · 액세스 <b>모든 사용자</b></li>
-              <li>권한 승인 후 나오는 <b>웹 앱 URL</b>(…/exec)을 위 칸에 붙여넣고 <b>[URL 저장]</b></li>
-              <li><b>[☁️ 지금 백업]</b>을 눌러 “백업 완료”가 뜨면 끝. 하루 한 번 누르면 됩니다.</li>
-            </ol>
-            <p class="gas-note">※ 코드와 자세한 안내는 README.md / google-drive-backup.gs 에 있습니다.</p>
-          </details>
         </div>
 
         <div class="card">
@@ -312,7 +290,7 @@
           </div>
           <p class="reg-msg" id="tgMsg">아직 설정하지 않았어요.</p>
 
-          <details class="gas-help">
+          <details class="help-box">
             <summary>처음 한 번만: 봇 만들고 채팅 ID 찾기</summary>
             <ol>
               <li>텔레그램에서 <b>@BotFather</b> → <b>/newbot</b> → 이름·아이디를 정하면 <b>봇 토큰</b>(숫자:영문)을 줍니다.</li>
@@ -320,7 +298,7 @@
               <li>위 칸에 <b>봇 토큰</b>을 붙여넣고 <b>[🔎 채팅 ID 자동 찾기]</b> → 가장 최근 대화의 ID가 채워집니다.</li>
               <li><b>[저장]</b> → <b>[✈️ 테스트 보내기]</b> 로 텔레그램에 메시지가 오는지 확인 → <b>알림 켜기</b> 스위치를 켭니다.</li>
             </ol>
-            <p class="gas-note">※ 알림 문구는 <b>YYMMDD 출근 홍길동 09:00</b> 형식입니다. 설정은 이 기기에만 저장되어, 링크를 지인에게 공유해도 매장마다 따로 쓰입니다.</p>
+            <p class="help-note">※ 알림 문구는 <b>YYMMDD 출근 홍길동 09:00</b> 형식입니다. 설정은 이 기기에만 저장되어, 링크를 지인에게 공유해도 매장마다 따로 쓰입니다.</p>
           </details>
         </div>
 
@@ -521,6 +499,7 @@
 </div>
 
 <script src="vendor/face-api.js"></script>
-<script src="app.js?v=2026-12-07b"></script>
+<script src="vendor/xlsx.mini.min.js"></script>
+<script src="app.js?v=2026-12-07c"></script>
 </body>
 </html>

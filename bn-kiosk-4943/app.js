@@ -1,6 +1,6 @@
 /* =========================================================
    백년식당 출퇴근 키오스크
-   - 얼굴 등록(특징점 저장) / 출근·퇴근 인식 / 월별 조회·CSV
+   - 얼굴 등록(특징점 저장) / 출근·퇴근 인식 / 월별 조회·엑셀(.xlsx)
    - 데이터: 브라우저 localStorage (기기 안에만 저장)
    ========================================================= */
 (function () {
@@ -15,8 +15,6 @@
     settings: 'bnck_settings_v1',
     lock: 'bnck_lock_v1',
     auth: 'bnck_auth_v1',
-    gas: 'bnck_gas_v1',
-    lastBackup: 'bnck_lastbackup_v1',
     tg: 'bnck_telegram_v1'
   };
   var DOW = ['일', '월', '화', '수', '목', '금', '토'];
@@ -852,10 +850,10 @@
       .sort(function (a, b) { return a.ts - b.ts; });
   }
 
-  /* 날짜+사람 단위로 출근/퇴근 묶기 */
-  function dayRows(y, m) {
+  /* 날짜+사람 단위로 출근/퇴근 묶기 (날짜 오름차순, 같은 날 이름순) */
+  function groupDayRows(recs) {
     var map = new Map();
-    monthRecords(y, m).forEach(function (r) {
+    recs.forEach(function (r) {
       var key = r.date + '|' + (r.memberId || r.name);
       var row = map.get(key);
       if (!row) {
@@ -870,9 +868,12 @@
       }
     });
     return Array.from(map.values()).sort(function (a, b) {
-      return a.d - b.d || a.name.localeCompare(b.name, 'ko');
+      return (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) || a.name.localeCompare(b.name, 'ko');
     });
   }
+  function dayRows(y, m) { return groupDayRows(monthRecords(y, m)); }
+  /* 전체 기간(엑셀 내보내기용) */
+  function allDayRows() { return groupDayRows(state.records.slice()); }
 
   function workMinutes(row) {
     if (row.inT === null || row.outT === null) return null;
@@ -1432,25 +1433,100 @@
     });
   });
 
-  /* CSV (UTF-8 BOM 포함) */
-  function csvCell(v) {
-    var s = String(v == null ? '' : v);
-    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  /* ---------------------------------------------------------
+     엑셀(.xlsx) 내보내기 — 일별 근무시간 자동 계산
+     - 라이브러리: vendor/xlsx.mini.min.js (SheetJS 0.20.3, 로컬 보관)
+     - 시트1 '일별 출퇴근 내역' · 시트2 '직원별 합계'
+     --------------------------------------------------------- */
+  var XL_HEAD = ['년', '월', '일', '요일', '직원이름', '출근시간', '퇴근시간', '근무시간', '시급용(시간)'];
+
+  /* 분 → 시급 계산용 시간(소수점 둘째 자리) */
+  function rateHours(min) { return Math.round((min / 60) * 100) / 100; }
+
+  function xlsxFileName() {
+    var p = nowParts();
+    return '백년식당_출퇴근기록_' + p.y + pad2(p.m) + pad2(p.d) + '.xlsx';
   }
-  function buildCSV(y, m) {
-    var rows = dayRows(y, m);
-    var lines = ['연,월,일,요일,이름,출근,퇴근,근무시간'];
+
+  /* 시트1: 날짜+직원 한 줄, 날짜 오름차순(같은 날 이름순) */
+  function dailySheetAOA(rows) {
+    var aoa = [XL_HEAD.slice()];
     rows.forEach(function (r) {
+      var dp = dateParts(r.date) || { y: r.y, m: r.m, d: r.d, dow: r.dow };
       var w = workMinutes(r);
-      lines.push([
-        r.y, r.m, pad2(r.d), DOW[r.dow], csvCell(r.name),
-        r.inT === null ? '' : r.inRec.time,
-        r.outT === null ? '' : r.outRec.time,
-        w == null ? '' : fmtMinutes(w)
-      ].join(','));
+      aoa.push([
+        dp.y, dp.m, dp.d, DOW[dp.dow], r.name,
+        r.inT === null ? null : r.inRec.time,
+        r.outT === null ? null : r.outRec.time,
+        w != null ? fmtMinutes(w) : (r.inT === null ? '미출근' : '미퇴근'),
+        w != null ? rateHours(w) : null
+      ]);
     });
-    return '\ufeff' + lines.join('\r\n') + '\r\n';
+    return aoa;
   }
+
+  /* 시트2: 직원별 합계 (월말 시급 정산용) */
+  function summarySheetAOA(rows) {
+    var aoa = [['직원이름', '출근일수', '퇴근완료일', '총 근무시간', '총 시급용(시간)']];
+    var map = new Map();
+    rows.forEach(function (r) {
+      var key = r.memberId || r.name;
+      var s = map.get(key);
+      if (!s) { s = { name: r.name, inDays: 0, doneDays: 0, min: 0 }; map.set(key, s); }
+      if (r.inT !== null) s.inDays++;
+      var w = workMinutes(r);
+      if (w != null) { s.doneDays++; s.min += w; }
+    });
+    Array.from(map.values()).sort(function (a, b) { return a.name.localeCompare(b.name, 'ko'); })
+      .forEach(function (s) {
+        aoa.push([s.name, s.inDays, s.doneDays, fmtMinutes(s.min) || '0시간', rateHours(s.min)]);
+      });
+    return aoa;
+  }
+
+  function buildXlsx(rows) {
+    if (typeof XLSX === 'undefined') return null;
+    var wb = XLSX.utils.book_new();
+    var ws1 = XLSX.utils.aoa_to_sheet(dailySheetAOA(rows));
+    ws1['!cols'] = [{ wch: 7 }, { wch: 6 }, { wch: 6 }, { wch: 6 }, { wch: 14 }, { wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 14 }];
+    XLSX.utils.book_append_sheet(wb, ws1, '일별 출퇴근 내역');
+    var ws2 = XLSX.utils.aoa_to_sheet(summarySheetAOA(rows));
+    ws2['!cols'] = [{ wch: 14 }, { wch: 10 }, { wch: 12 }, { wch: 15 }, { wch: 16 }];
+    XLSX.utils.book_append_sheet(wb, ws2, '직원별 합계');
+    return wb;
+  }
+
+  function saveXlsx(rows) {
+    var wb = buildXlsx(rows);
+    if (!wb) { toast('엑셀 기능을 불러오지 못했어요. 화면을 새로 고쳐 주세요.', 'bad'); return false; }
+    var out = XLSX.write(wb, { bookType: 'xlsx', type: 'array', compression: true });
+    var blob = new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = xlsxFileName();
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 1500);
+    return true;
+  }
+
+  function downloadXlsx(rows, label) {
+    if (!rows.length) { toast('내보낼 기록이 없어요.', 'bad'); return; }
+    if (!saveXlsx(rows)) return;
+    toast(label + ' 기록 ' + rows.length + '줄을 엑셀(.xlsx)로 내려받았어요');
+  }
+
+  /* 기록 보기: 지금 보고 있는 연·월 */
+  $('#btnXlsx').addEventListener('click', function () {
+    var y = Number($('#selYear').value) || nowParts().y;
+    var m = Number($('#selMonth').value) || nowParts().m;
+    downloadXlsx(dayRows(y, m), y + '년 ' + m + '월');
+  });
+
+  /* 구성원 탭: 전체 기간 */
+  $('#btnXlsxAll').addEventListener('click', function () {
+    downloadXlsx(allDayRows(), '전체 기간');
+  });
+
   function download(filename, text, mime) {
     var blob = new Blob([text], { type: (mime || 'text/plain') + ';charset=utf-8' });
     var url = URL.createObjectURL(blob);
@@ -1459,15 +1535,6 @@
     document.body.appendChild(a); a.click();
     setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 1500);
   }
-  $('#btnCsv').addEventListener('click', function () {
-    var y = Number($('#selYear').value) || nowParts().y;
-    var m = Number($('#selMonth').value) || nowParts().m;
-    var rows = dayRows(y, m);
-    if (!rows.length) { toast('내보낼 기록이 없어요.', 'bad'); return; }
-    var csv = buildCSV(y, m);
-    download('백년식당_출퇴근_' + y + '-' + pad2(m) + '.csv', csv, 'text/csv');
-    toast(y + '년 ' + m + '월 기록 ' + rows.length + '줄을 내려받았어요');
-  });
 
   /* ---------------------------------------------------------
      9. 구성원
@@ -1839,125 +1906,7 @@
   }
 
   /* ---------------------------------------------------------
-     10-1. 구글 드라이브 백업 (Google Apps Script)
-     --------------------------------------------------------- */
-  var gasBusy = false;
-
-  function gasSavedUrl() {
-    try { return localStorage.getItem(K.gas) || ''; } catch (e) { return ''; }
-  }
-  function gasSetSavedUrl(u) {
-    try { localStorage.setItem(K.gas, u); } catch (e) {}
-  }
-  function gasValid(u) {
-    return /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_\-]+\/(exec|dev)/.test(u);
-  }
-  function gasMsg(text, kind) {
-    var el = $('#gasMsg');
-    el.textContent = text;
-    el.className = 'reg-msg' + (kind ? ' ' + kind : '');
-  }
-  function gasLastText() {
-    var t = null;
-    try { t = localStorage.getItem(K.lastBackup); } catch (e) {}
-    return t ? ('마지막 백업: ' + t) : '아직 백업한 적이 없어요.';
-  }
-  function backupPayload() {
-    return {
-      app: 'baeknyeon-checkin', version: 1, exportedAt: new Date().toISOString(),
-      members: state.members, records: state.records, settings: state.settings,
-      lock: { h: lockCfg.h, len: lockCfg.len, isDefault: !!lockCfg.isDefault }
-    };
-  }
-
-  function gasSetupUI() {
-    if ($('#gasUrl').value) return;
-    var u = gasSavedUrl();
-    if (u) $('#gasUrl').value = u;
-    gasMsg(gasLastText());
-  }
-
-  $('#btnGasSave').addEventListener('click', function () {
-    var u = $('#gasUrl').value.trim();
-    if (!gasValid(u)) {
-      gasMsg('Apps Script 웹 앱 URL(…/exec)을 정확히 붙여넣어 주세요.', 'bad');
-      return;
-    }
-    gasSetSavedUrl(u);
-    gasMsg('URL을 저장했어요. 이제 [☁️ 지금 백업]을 눌러 보세요.', 'ok');
-    toast('백업 주소를 저장했어요');
-  });
-
-  async function gasBackup() {
-    if (gasBusy) return;
-    var url = $('#gasUrl').value.trim();
-    if (!gasValid(url)) { gasMsg('Apps Script 웹 앱 URL(…/exec)을 넣고 [URL 저장]을 먼저 눌러 주세요.', 'bad'); return; }
-    gasSetSavedUrl(url);
-    gasBusy = true;
-    var btn = $('#btnGasBackup'), old = btn.textContent;
-    btn.disabled = true; btn.textContent = '☁️ 백업 중…';
-    gasMsg('구글 드라이브에 저장하는 중이에요…');
-    try {
-      var res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(backupPayload()),
-        redirect: 'follow'
-      });
-      var text = await res.text();
-      var j = null;
-      try { j = JSON.parse(text); } catch (e) {}
-      if (!j || j.ok !== true) throw new Error((j && j.error) || ('응답을 읽지 못했어요 (' + res.status + ')'));
-      var p = nowParts();
-      var stamp = p.date + ' ' + p.time;
-      try { localStorage.setItem(K.lastBackup, stamp); } catch (e) {}
-      gasMsg('백업 완료 · ' + stamp + ' · 구성원 ' + state.members.length + '명 · 기록 ' + state.records.length + '건', 'ok');
-      toast('구글 드라이브에 백업했어요');
-    } catch (err) {
-      console.error('[gas]', err);
-      gasMsg('백업 실패: ' + ((err && err.message) || err) + ' — URL과 배포 설정(모든 사용자)을 확인해 주세요.', 'bad');
-      toast('구글 드라이브 백업에 실패했어요', 'bad');
-    } finally {
-      gasBusy = false; btn.disabled = false; btn.textContent = old;
-    }
-  }
-
-  async function gasRestore() {
-    if (gasBusy) return;
-    var url = $('#gasUrl').value.trim();
-    if (!gasValid(url)) { gasMsg('Apps Script 웹 앱 URL(…/exec)을 넣고 [URL 저장]을 먼저 눌러 주세요.', 'bad'); return; }
-    gasSetSavedUrl(url);
-    gasBusy = true;
-    var btn = $('#btnGasRestore'), old = btn.textContent;
-    btn.disabled = true; btn.textContent = '☁️ 확인 중…';
-    gasMsg('구글 드라이브에서 백업을 가져오는 중이에요…');
-    try {
-      var res = await fetch(url + '?action=restore&t=' + Date.now(), { method: 'GET', redirect: 'follow' });
-      var text = await res.text();
-      var data = null;
-      try { data = JSON.parse(text); } catch (e) {}
-      if (!data || data.ok !== true || !Array.isArray(data.members)) {
-        throw new Error((data && data.error) || '백업 데이터를 읽지 못했어요');
-      }
-      gasMsg('백업 확인 · 구성원 ' + data.members.length + '명 · 기록 ' + ((data.records || []).length) + '건', 'ok');
-      askConfirm('구글 드라이브에서 복원', '이 기기의 구성원·기록·설정을 구글 드라이브 백업으로 바꿉니다.\n(' +
-        '구성원 ' + data.members.length + '명 · 기록 ' + ((data.records || []).length) + '건)\n계속할까요?', function () {
-        applyRestore(data);
-      }, '복원');
-    } catch (err) {
-      console.error('[gas]', err);
-      gasMsg('복원 실패: ' + ((err && err.message) || err) + ' — 백업이 있는지, URL이 맞는지 확인해 주세요.', 'bad');
-      toast('구글 드라이브 복원에 실패했어요', 'bad');
-    } finally {
-      gasBusy = false; btn.disabled = false; btn.textContent = old;
-    }
-  }
-
-  $('#btnGasBackup').addEventListener('click', gasBackup);
-  $('#btnGasRestore').addEventListener('click', gasRestore);
-
-  /* ---------------------------------------------------------
-     10-2. 텔레그램 실시간 알림
+     10. 텔레그램 실시간 알림
      - 기록은 addRecord()에서 이미 저장이 끝난 뒤, 전송만 던지고 기다리지 않는다.
      - 문구: YYMMDD 출근 홍길동 09:00  (요청받은 형식 그대로)
      - 설정은 기기 localStorage에만 둔다 → 매장·기기마다 독립
@@ -2509,7 +2458,6 @@
     renderToday();
     renderMembers();
     renderStorageInfo();
-    gasSetupUI();
     tgSetupUI();
     fillSelects();
     renderRecords();
@@ -2536,7 +2484,10 @@
       saveAddRecord: saveAddRecord,
       openAddRecord: openAddRecordModal,
       dayRows: dayRows,
-      buildCSV: buildCSV,
+      allDayRows: allDayRows,
+      dailySheetAOA: dailySheetAOA,
+      summarySheetAOA: summarySheetAOA,
+      buildXlsx: buildXlsx,
       makeThumb: makeThumb,
       tgText: tgText,
       tgPost: tgPost,
