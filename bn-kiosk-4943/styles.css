@@ -502,6 +502,8 @@ button { cursor: pointer; }
 .btn-sm { padding: 8px 12px; font-size: 13px; }
 .btn-block { width: 100%; }
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+/* 글자 옆에 붙는 버튼 아이콘 (예: 자물쇠 + 비밀번호 변경) */
+.btn-ico { width: 17px; height: 17px; flex: 0 0 auto; display: block; }
 
 .input, .select {
   width: 100%;

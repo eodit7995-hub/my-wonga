@@ -2343,13 +2343,6 @@
     el.textContent = text || '\u00a0';
     el.className = 'lock-msg' + (bad ? ' bad' : '');
   }
-  function updatePinStatus() {
-    var el = $('#pinStatus');
-    if (!el) return;
-    el.innerHTML = lockCfg.isDefault
-      ? '기본 비밀번호 사용 중 · 바꿔 주세요'
-      : '설정한 비밀번호 사용 중 (' + lockCfg.len + '자리)';
-  }
 
   async function initLock() {
     var saved = readJSON(K.lock, null);
@@ -2359,7 +2352,6 @@
     }
     lockCfg = saved;
     renderPinDots();
-    updatePinStatus();
     var authed = false;
     try { authed = localStorage.getItem(K.auth) === '1'; } catch (e) { authed = false; }
     if (authed) return true;
@@ -2478,7 +2470,6 @@
     lockCfg = { h: await hashPin(n1), len: n1.length, isDefault: false };
     writeJSON(K.lock, lockCfg);
     renderPinDots();
-    updatePinStatus();
     msg.textContent = '비밀번호를 바꿨어요. 잊지 않게 적어 두세요.';
     msg.className = 'reg-msg ok';
     toast('접근 비밀번호를 바꿨어요');

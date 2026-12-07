@@ -10,7 +10,7 @@
 <meta name="description" content="얼굴인식 출퇴근 키오스크">
 <title>출퇴근</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%230f6b57'/%3E%3Ccircle cx='32' cy='25' r='9' fill='%23fff'/%3E%3Cpath d='M15 55c0-9 7.6-16 17-16s17 7 17 16z' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=2026-12-07z">
+<link rel="stylesheet" href="styles.css?v=2026-12-08a">
 </head>
 <body>
 <div class="app">
@@ -203,10 +203,17 @@
           <div class="setting-row">
             <div class="setting-label">
               <strong>접근 비밀번호</strong>
-              <span id="pinStatus">기본 비밀번호 사용 중</span>
             </div>
             <div class="btn-row">
-              <button class="btn btn-ghost" id="btnChangePin" type="button">비밀번호 변경</button>
+              <button class="btn btn-ghost" id="btnChangePin" type="button" title="비밀번호 변경" aria-label="비밀번호 변경">
+                <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="4" y="10.5" width="16" height="10" rx="2.6"/>
+                  <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>
+                  <circle cx="12" cy="15.2" r="1.25" fill="currentColor" stroke="none"/>
+                  <path d="M12 15.9v1.7"/>
+                </svg>
+                비밀번호 변경
+              </button>
             </div>
           </div>
         </div>
@@ -466,6 +473,6 @@
 
 <script src="vendor/face-api.js"></script>
 <script src="vendor/xlsx.mini.min.js"></script>
-<script src="app.js?v=2026-12-07z"></script>
+<script src="app.js?v=2026-12-08a"></script>
 </body>
 </html>
