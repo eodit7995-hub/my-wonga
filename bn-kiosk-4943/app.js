@@ -1878,7 +1878,7 @@
         body: JSON.stringify({ chat_id: chat, text: text, disable_web_page_preview: true })
       });
     } catch (e) {
-      var ne = new Error('인터넷에 연결하지 못했어요. 태블릿의 Wi-Fi를 확인해 주세요.');
+      var ne = new Error('인터넷에 연결하지 못했어요. 기기의 Wi-Fi를 확인해 주세요.');
       ne.network = true;
       throw ne;
     }
@@ -2078,7 +2078,7 @@
 
   /* ---------------------------------------------------------
      10-1. 텔레그램 원격 조회 — 봇에게 '기록'/'엑셀'을 보내면 요약 + 엑셀
-     - 가게 패드 화면이 켜져 있는 동안 15초마다 getUpdates로 새 명령 확인
+     - 매장 기기 화면이 켜져 있는 동안 15초마다 getUpdates로 새 명령 확인
      - 설정된 채팅 ID에서 온 메시지만 처리 (다른 사람 메시지는 무시)
      - 처음 켤 때는 쌓여 있던 과거 메시지를 건너뛰고 새 메시지만 응답
      --------------------------------------------------------- */
@@ -2207,7 +2207,7 @@
       fd.append('document', file);
       res = await fetch(TG_API + token + '/sendDocument', { method: 'POST', body: fd });
     } catch (e) {
-      throw new Error('인터넷에 연결하지 못했어요. 태블릿의 Wi-Fi를 확인해 주세요.');
+      throw new Error('인터넷에 연결하지 못했어요. 기기의 Wi-Fi를 확인해 주세요.');
     }
     var j = null;
     try { j = await res.json(); } catch (e) {}
