@@ -364,12 +364,12 @@ button { cursor: pointer; }
 }
 .act-in { background: linear-gradient(160deg, var(--in) 0%, var(--in-2) 100%); }
 .act-out { background: linear-gradient(160deg, var(--out) 0%, var(--out-2) 100%); }
-.act-ico { width: 54px; height: 54px; flex: 0 0 auto; color: #fff; }
 .act-label {
-  font-size: clamp(26px, 4.6vw, 40px);
+  font-size: clamp(30px, 6vw, 44px);
   font-weight: 900;
   letter-spacing: -1px;
   line-height: 1.05;
+  text-align: center;
 }
 .act-sub { display: none; }
 
@@ -442,7 +442,6 @@ button { cursor: pointer; }
   .cam-card { grid-row: 1 / 3; }
   .actions { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
   .act { min-height: 0; flex-direction: column; gap: 6px; padding: 18px; }
-  .act-ico { width: 62px; height: 62px; }
   .act-sub { display: block; font-size: 12.5px; font-weight: 700; opacity: .82; }
   .today-card { grid-column: 2; }
   .today-strip { max-height: 150px; overflow-y: auto; }
@@ -919,7 +918,6 @@ table.tbl .t-none { color: #b6bfbb; }
   .face-guide .oval { width: min(58%, 240px); max-height: 78%; }
   .actions { gap: 10px; }
   .act { min-height: 84px; padding: 10px 12px; gap: 8px; }
-  .act-ico { width: 40px; height: 40px; }
   .today-card { padding: 10px 12px; }
   .today-strip { max-height: 128px; }
   .setup-banner { font-size: 12.5px; padding: 9px 10px; gap: 8px; }
