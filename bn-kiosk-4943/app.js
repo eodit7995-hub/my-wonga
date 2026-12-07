@@ -2453,7 +2453,7 @@
         msg.textContent = '시트로 보내지 못했어요. 인터넷 연결을 확인하면 자동으로 다시 보냅니다.';
         msg.className = 'reg-msg bad';
       } else {
-        msg.innerHTML = '&nbsp;';
+        msg.textContent = '';
         msg.className = 'reg-msg';
       }
     }
