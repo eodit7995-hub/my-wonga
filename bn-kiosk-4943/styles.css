@@ -856,8 +856,6 @@ table.tbl .t-none { color: #b6bfbb; }
 .reg-msg b { color: var(--ink-2); }
 .reg-msg.ok { color: var(--ok); }
 .reg-msg.bad { color: var(--bad); }
-#shMsg:empty { display: none; }
-#shMsg { margin-top: 6px; }
 .reg-actions { margin-top: auto; }
 
 .confirm-modal { width: min(420px, 92vw); padding: 22px 22px 0; }

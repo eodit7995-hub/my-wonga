@@ -15,8 +15,7 @@
     settings: 'bnck_settings_v1',
     lock: 'bnck_lock_v1',
     auth: 'bnck_auth_v1',
-    tg: 'bnck_telegram_v1',
-    sheet: 'bnck_sheet_v1'
+    tg: 'bnck_telegram_v1'
   };
   var DOW = ['일', '월', '화', '수', '목', '금', '토'];
   var SCAN_MS = 220;          // 인식 주기
@@ -613,8 +612,6 @@
       playDing();
       // 저장은 위에서 이미 끝났다 — 텔레그램은 기다리지 않고 뒤에서 보낸다
       tgNotifyRecord(rec);
-      // 구글 시트도 마찬가지로 저장이 끝난 뒤 뒤에서 보낸다 (실패해도 화면은 그대로)
-      shSyncPair(rec.date, rec.name, rec.memberId, { type: lbl, time: rec.time, note: '얼굴 인식' });
     }
     showResultBox({
       kind: res.dup ? 'info' : (type === 'in' ? 'ok' : 'out'),
@@ -1070,12 +1067,8 @@
       msg: desc + ' — 이 기록을 지우려면 접근 비밀번호를 입력하세요.'
     }, function () {
       var before = state.records.length;
-      state.records.forEach(function (r) {
-        if (ids.indexOf(r.id) !== -1) shMark(r.date, r.name, r.memberId);
-      });
       state.records = state.records.filter(function (r) { return ids.indexOf(r.id) === -1; });
       saveRecords();
-      shPushDirty();
       renderToday(); renderRecords(); renderStorageInfo();
       toast((before - state.records.length) + '건을 삭제했어요');
     });
@@ -1187,7 +1180,6 @@
 
   /* 기록 하나의 시각/구분을 바뀄거나(없으면) 새로 만든다 */
   function applyTimeToRecord(rec, type, p, base) {
-    shMark(base.date, base.name, base.memberId);
     if (rec) {
       rec.type = type;
       rec.hh = p.hh; rec.mm = p.mm; rec.time = p.time;
@@ -1205,20 +1197,13 @@
   }
   function removeRecordById(id) {
     if (!id) return false;
-    var target = null;
-    for (var i = 0; i < state.records.length; i++) {
-      if (state.records[i].id === id) { target = state.records[i]; break; }
-    }
     var before = state.records.length;
     state.records = state.records.filter(function (r) { return r.id !== id; });
-    var removed = state.records.length < before;
-    if (removed && target) shMark(target.date, target.name, target.memberId);
-    return removed;
+    return state.records.length < before;
   }
 
   function afterEditSave(msg) {
     saveRecords();
-    shPushDirty();
     renderToday();
     renderRecords();
     renderStorageInfo();
@@ -1399,8 +1384,6 @@
     if (inP) { var a = upsertRecord(member, base, 'in', inP); if (a.created) created++; else updated++; }
     if (outP) { var b = upsertRecord(member, base, 'out', outP); if (b.created) created++; else updated++; }
     saveRecords();
-    shMark(base.date, member.name, member.id);
-    shPushDirty({ type: '등록', time: [inP ? inP.time : '', outP ? outP.time : ''].filter(Boolean).join('~'), note: '관리자 직접 등록' });
     renderToday();
     renderStorageInfo();
     closeAddRecordModal();
@@ -1819,7 +1802,6 @@
     askConfirm('기록 전체 삭제', '출퇴근 기록 ' + state.records.length + '건을 모두 지웁니다.\n되돌릴 수 없습니다. 계속할까요?', function () {
       state.records = [];
       saveRecords(); renderToday(); renderRecords(); renderStorageInfo();
-      if (shReady()) shQueue({ action: 'clearAll' });
       toast('출퇴근 기록을 모두 지웠어요');
     }, '모두 지우기');
   });
@@ -2326,179 +2308,6 @@
   function tgPollKick() { tgPollOnce(); }
 
   /* ---------------------------------------------------------
-     10-2. 구글 시트 실시간 연동 (Apps Script 웹 앱)
-     - 출근·퇴근·수정·삭제가 생기면 기기 저장이 끝난 뒤 조용히 시트로 보낸다.
-       (전송을 기다리지 않으므로 인터넷이 느리거나 끊겨도 화면은 멈추지 않음)
-     - 실패·오프라인이면 대기열에 쌓아 두고 1분마다 / 연결이 돌아올 때 다시 보낸다.
-     - 보내는 본문: Content-Type text/plain → 브라우저 CORS 사전요청 없이 전송
-     --------------------------------------------------------- */
-  var SH_URL = 'https://script.google.com/macros/s/AKfycbzm2YwOF5Bo6zdBIfyDFHZxW8gYfPfZQLwYou5eEwEUj1kbrHRP3z9unf5cN76031ihng/exec';
-  var SH_KEY = 'bnsheet-4943-2612-7f3a';
-  var SH_RETRY_MS = 60000;
-  var SH_MAX_QUEUE = 300;
-  var shBusy = false;
-  var shDirty = [];
-
-  function loadSheet() {
-    var s = readJSON(K.sheet, null) || {};
-    return {
-      url: typeof s.url === 'string' && s.url ? s.url : SH_URL,
-      on: s.on !== false,
-      lastAt: typeof s.lastAt === 'string' ? s.lastAt : '',
-      lastOk: s.lastOk === true,
-      lastErr: typeof s.lastErr === 'string' ? s.lastErr : '',
-      queue: Array.isArray(s.queue) ? s.queue.slice(0, SH_MAX_QUEUE) : []
-    };
-  }
-  function saveSheet() { writeJSON(K.sheet, state.sheet); }
-  function shReady() { return !!(state.sheet && state.sheet.on && state.sheet.url); }
-
-  /* 시트에 그대로 보내는 1건 (응답은 읽지 않는다 — no-cors) */
-  function shPost(payload) {
-    payload.key = SH_KEY;
-    return fetch(state.sheet.url, {
-      method: 'POST',
-      mode: 'no-cors',
-      keepalive: true,
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(payload)
-    });
-  }
-
-  function shQueue(payload) {
-    if (!shReady()) return;
-    state.sheet.queue.push(payload);
-    if (state.sheet.queue.length > SH_MAX_QUEUE) {
-      state.sheet.queue = state.sheet.queue.slice(-SH_MAX_QUEUE);
-    }
-    saveSheet();
-    shStatusRender();
-    shFlush();
-  }
-
-  async function shFlush() {
-    if (shBusy || !shReady() || !state.sheet.queue.length) return;
-    shBusy = true;
-    try {
-      while (state.sheet.queue.length) {
-        await shPost(state.sheet.queue[0]);
-        state.sheet.queue.shift();
-        var p = nowParts();
-        state.sheet.lastAt = p.date + ' ' + p.time;
-        state.sheet.lastOk = true;
-        state.sheet.lastErr = '';
-        saveSheet();
-        shStatusRender();
-      }
-    } catch (e) {
-      state.sheet.lastOk = false;
-      state.sheet.lastErr = (e && e.message) ? e.message : '연결하지 못했어요';
-      saveSheet();
-      shStatusRender();
-    } finally {
-      shBusy = false;
-    }
-  }
-
-  /* 그 날짜·직원의 출퇴근을 지금 기기 기록에서 다시 계산 (없으면 null) */
-  function shDayOf(dateStr, name, memberId) {
-    var inT = null, outT = null, inS = '', outS = '';
-    state.records.forEach(function (r) {
-      if (r.date !== dateStr) return;
-      if (!((memberId && r.memberId === memberId) || r.name === name)) return;
-      var t = (typeof r.hh === 'number' && typeof r.mm === 'number') ? r.hh * 60 + r.mm : null;
-      if (t == null) return;
-      if (r.type === 'in') {
-        if (inT === null || t < inT) { inT = t; inS = r.time; }
-      } else if (outT === null || t > outT) { outT = t; outS = r.time; }
-    });
-    if (inT === null && outT === null) return null;
-    var dp = dateParts(dateStr) || { y: 0, m: 0, d: 0, dow: 0 };
-    var w = (inT !== null && outT !== null) ? ((outT - inT + 1440) % 1440) : null;
-    return {
-      action: 'upsertDay',
-      year: dp.y, month: dp.m, day: dp.d, weekday: DOW[dp.dow], name: name,
-      inTime: inS, outTime: outS,
-      durationText: w == null ? (inT !== null ? '미퇴근' : '미출근') : (fmtMinutes(w) || ''),
-      decimalHours: w == null ? '' : rateHours(w),
-      date: dateStr
-    };
-  }
-
-  /* 날짜+직원 한 칸을 시트에 맞춘다 (기록이 하나도 없으면 그 줄 삭제) */
-  function shSyncPair(dateStr, name, memberId, log) {
-    if (!shReady() || !dateStr || !name) return;
-    var dp = dateParts(dateStr);
-    if (!dp) return;
-    var day = shDayOf(dateStr, name, memberId);
-    if (!day) {
-      shQueue({ action: 'deleteDay', year: dp.y, month: dp.m, day: dp.d, date: dateStr, name: name });
-      return;
-    }
-    day.logType = (log && log.type) || '수정';
-    day.logTime = (log && log.time) || '';
-    day.logNote = (log && log.note) || '';
-    shQueue(day);
-  }
-
-  /* 바뀐 기록 표시 → 모아서 한 번에 시트로 */
-  function shMark(dateStr, name, memberId) {
-    if (!dateStr || !name) return;
-    for (var i = 0; i < shDirty.length; i++) {
-      var d = shDirty[i];
-      if (d.date === dateStr && d.name === name) return;
-    }
-    shDirty.push({ date: dateStr, name: name, memberId: memberId || null });
-  }
-  function shPushDirty(log) {
-    if (!shDirty.length) return;
-    var list = shDirty;
-    shDirty = [];
-    list.forEach(function (d) { shSyncPair(d.date, d.name, d.memberId, log); });
-  }
-
-  function shStatusRender() {
-    var el = $('#shStatus');
-    if (!el || !state.sheet) return;
-    var q = state.sheet.queue.length;
-    var t;
-    if (!shReady()) t = '연동이 꺼져 있어요';
-    else if (state.sheet.lastAt) {
-      t = (state.sheet.lastOk ? '마지막 전송 ' : '전송 실패 ') + state.sheet.lastAt +
-        (q ? ' · 대기 ' + q + '건' : ' · 모두 전송됨');
-    } else t = q ? '보내는 중 · 대기 ' + q + '건' : '아직 보낸 기록이 없어요';
-    el.textContent = t;
-    var msg = $('#shMsg');
-    if (msg) {
-      if (state.sheet.lastErr && !state.sheet.lastOk) {
-        msg.textContent = '시트로 보내지 못했어요. 인터넷 연결을 확인하면 자동으로 다시 보냅니다.';
-        msg.className = 'reg-msg bad';
-      } else {
-        msg.textContent = '';
-        msg.className = 'reg-msg';
-      }
-    }
-  }
-
-  function shSetupUI() {
-    shStatusRender();
-  }
-
-  function shInit() {
-    state.sheet = loadSheet();
-    shSetupUI();
-    shStatusRender();
-    if (!shReady()) return;
-    setInterval(shFlush, SH_RETRY_MS);
-    window.addEventListener('online', function () { shFlush(); });
-    document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'visible') shFlush();
-    });
-    shFlush();
-  }
-
-
-  /* ---------------------------------------------------------
      11. 접근 잠금 (관리자 비밀번호)
      --------------------------------------------------------- */
   /* 초기 비밀번호 값은 이 줄에만 두고, 화면·문서·주석에는 숫자를 적지 않습니다. */
@@ -2777,7 +2586,6 @@
     renderStorageInfo();
     tgSetupUI();
     tgPollStart();
-    shInit();
     fillSelects();
     renderRecords();
     keepAwake();
@@ -2806,11 +2614,6 @@
       allDayRows: allDayRows,
       dailySheetAOA: dailySheetAOA,
       buildXlsx: buildXlsx,
-      shDayOf: shDayOf,
-      shSyncPair: shSyncPair,
-      shFlush: shFlush,
-      shQueue: shQueue,
-      shStatusRender: shStatusRender,
       makeThumb: makeThumb,
       tgText: tgText,
       tgPost: tgPost,

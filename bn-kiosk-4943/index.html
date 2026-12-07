@@ -10,7 +10,7 @@
 <meta name="description" content="얼굴인식 출퇴근 키오스크">
 <title>출퇴근</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%230f6b57'/%3E%3Ccircle cx='32' cy='25' r='9' fill='%23fff'/%3E%3Cpath d='M15 55c0-9 7.6-16 17-16s17 7 17 16z' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=2026-12-07x">
+<link rel="stylesheet" href="styles.css?v=2026-12-07y">
 </head>
 <body>
 <div class="app">
@@ -155,7 +155,7 @@
             </div>
           </div>
           <button class="btn btn-danger-ghost btn-block" id="btnClearRecords" type="button">기록 모두 지우기</button>
-          <p class="setting-hint">지운 기록은 되돌릴 수 없어요. 구글 시트 연동을 켜 두었다면 시트의 기록도 함께 지워집니다.</p>
+          <p class="setting-hint">지운 기록은 되돌릴 수 없어요.</p>
         </div>
       </div>
     </section>
@@ -263,33 +263,6 @@
             </ol>
             <p class="help-note">※ 알림 문구는 <b>YYMMDD 출근 홍길동 09:00</b> 형식입니다. 설정은 이 기기에만 저장되어, 링크를 지인에게 공유해도 매장마다 따로 쓰입니다.</p>
             <p class="help-note">※ 봇에게 보낼 수 있는 명령 — <b>기록</b> · <b>엑셀</b> · <b>이번달</b>(이번 달) / <b>전체</b>(전체 기간) / <b>11월</b> · <b>2611</b> · <b>2026-11</b>(그 달) / <b>도움</b>. 결과는 설정한 채팅 ID로만 가고, 매장 기기 화면이 켜져 있는 동안 15초마다 확인합니다.</p>
-          </details>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h2>☁️ 구글 시트 연동</h2>
-              <p class="card-sub">출퇴근이 저장되면 구글 시트 <b>백년식당_출퇴근기록</b>에 바로 반영됩니다. 인터넷이 끊겨도 기기 기록은 그대로 남고, 연결되면 자동으로 다시 보냅니다.</p>
-            </div>
-          </div>
-
-          <div class="setting-row">
-            <div class="setting-label">
-              <strong>연결 상태</strong>
-              <span id="shStatus">아직 보낸 기록이 없어요</span>
-            </div>
-          </div>
-
-          <p class="reg-msg" id="shMsg"></p>
-
-          <details class="help-box">
-            <summary>무엇이 자동으로 되나요?</summary>
-            <ul>
-              <li>직원이 얼굴로 <b>출근·퇴근</b>을 찍으면 그 날짜·직원 줄이 시트에 생기거나 새 값으로 바뀝니다.</li>
-              <li>기록에서 <b>수정·삭제</b>해도 시트가 같이 바뀝니다.</li>
-              <li>시트 탭 — <b>일별출퇴근</b>(날짜·직원 한 줄, 급여 계산용) · <b>원본로그</b>(누가 언제 무엇을 찍었는지 이력) · <b>사용안내</b></li>
-            </ul>
           </details>
         </div>
 
@@ -491,6 +464,6 @@
 
 <script src="vendor/face-api.js"></script>
 <script src="vendor/xlsx.mini.min.js"></script>
-<script src="app.js?v=2026-12-07x"></script>
+<script src="app.js?v=2026-12-07y"></script>
 </body>
 </html>
