@@ -175,7 +175,7 @@
 
   function switchView(name) {
     if (state.mode === 'scan') stopScan(true);
-    if (name !== 'members') membersUnlocked = false;   // 구성원 탭을 나가면 다시 잠금
+    if (name !== 'members') membersUnlocked = false;   // 직원 탭을 나가면 다시 잠금
     if (name !== 'records') recordsUnlocked = false;   // 기록 탭을 나가면 다시 잠금
     if (name !== 'kiosk') { stopPreLoop(); }
     document.querySelectorAll('.tab').forEach(function (t) {
@@ -190,7 +190,7 @@
     if (name === 'members') { renderMembers(); renderStorageInfo(); }
     if (name === 'kiosk') { renderToday(); startCamera(); preLoopKick(); }
   }
-  /* 구성원 탭은 관리자 비밀번호를 통과해야 열린다(설정·구성원 변경 보호) */
+  /* 직원 탭은 관리자 비밀번호를 통과해야 열린다(설정·직원 변경 보호) */
   var membersUnlocked = false;
   function openMembersTab() {
     if (membersUnlocked) {
@@ -199,8 +199,8 @@
       return;
     }
     askPin({
-      title: '구성원 · 설정 잠금',
-      msg: '구성원 등록과 설정은 관리자만 바꿀 수 있어요. 접근 비밀번호를 입력하세요.',
+      title: '직원 · 설정 잠금',
+      msg: '직원 등록과 설정은 관리자만 바꿀 수 있어요. 접근 비밀번호를 입력하세요.',
       yesLabel: '열기',
       brand: true
     }, function () {
@@ -323,7 +323,7 @@
     return normalizeDescriptor(out);
   }
 
-  /* 등록된 구성원 중 가장 가까운 사람 */
+  /* 등록된 직원 중 가장 가까운 사람 */
   function bestMatch(faces) {
     var best = null;
     for (var i = 0; i < faces.length; i++) {
@@ -455,7 +455,7 @@
   /* ---------------------------------------------------------
      6. 기록
      --------------------------------------------------------- */
-  /* 그 날짜·구성원의 같은 구분(출근/퇴근) 기록 찾기 — 없으면 null */
+  /* 그 날짜·직원의 같은 구분(출근/퇴근) 기록 찾기 — 없으면 null */
   function sameTypeRecord(dateStr, member, type) {
     var found = null;
     state.records.forEach(function (r) {
@@ -496,7 +496,7 @@
   async function startScan(type) {
     if (state.mode !== 'idle') return;
     if (state.members.length === 0) {
-      toast('먼저 구성원에서 이름과 얼굴을 등록해 주세요.', 'bad');
+      toast('먼저 직원 탭에서 이름과 얼굴을 등록해 주세요.', 'bad');
       return;
     }
     if (!state.modelReady) {
@@ -559,7 +559,7 @@
           state.streak = null;
           unmatched++;
           if (unmatched >= 4) {
-            setHint('등록된 얼굴이 아니에요 · 구성원에서 등록하세요', true);
+            setHint('등록된 얼굴이 아니에요 · 직원 탭에서 등록하세요', true);
           } else {
             setHint('조금 더 가까이, 정면으로 봐 주세요');
           }
@@ -822,7 +822,7 @@
     startScan(type);
   }
 
-  /* 오늘 기록 — 구성원별 한 줄: [출] 이름 시각 · [퇴] 이름 시각 */
+  /* 오늘 기록 — 직원별 한 줄: [출] 이름 시각 · [퇴] 이름 시각 */
   function renderToday() {
     var strip = $('#todayStrip');
     var p = nowParts();
@@ -836,7 +836,7 @@
         var x = list[i];
         if ((r.memberId && x.memberId === r.memberId) || x.name === r.name) { slot = x; break; }
       }
-      // 구성원에서 지운 사람의 오늘 기록도 한 줄로 보여 준다
+      // 직원에서 지운 사람의 오늘 기록도 한 줄로 보여 준다
       if (!slot) {
         slot = { memberId: r.memberId || null, name: r.name, inT: null, outT: null };
         list.push(slot);
@@ -1312,7 +1312,7 @@
      --------------------------------------------------------- */
   function openAddRecordModal() {
     if (!state.members.length) {
-      toast('먼저 구성원에서 이름과 얼굴을 등록해 주세요.', 'bad');
+      toast('먼저 직원 탭에서 이름과 얼굴을 등록해 주세요.', 'bad');
       return;
     }
     var p = nowParts();
@@ -1354,7 +1354,7 @@
     return { y: y, m: mo, d: d, dow: dt.getDay(), date: y + '-' + pad2(mo) + '-' + pad2(d) };
   }
 
-  /* 그 날짜·구성원의 같은 구분 기록이 있으면 시각을 갱신하고, 없으면 새로 만든다 */
+  /* 그 날짜·직원의 같은 구분 기록이 있으면 시각을 갱신하고, 없으면 새로 만든다 */
   function upsertRecord(member, base, type, p) {
     var rec = null;
     for (var i = 0; i < state.records.length; i++) {
@@ -1383,7 +1383,7 @@
   function saveAddRecord() {
     var sel = $('#addMember');
     var member = sel ? state.members.filter(function (m) { return m.id === sel.value; })[0] : null;
-    if (!member) return addError('구성원을 선택해 주세요.');
+    if (!member) return addError('직원을 선택해 주세요.');
     var base = dateParts($('#addDate').value);
     if (!base) return addError('날짜를 선택해 주세요.');
 
@@ -1422,7 +1422,7 @@
 
   $('#btnAddRecord').addEventListener('click', function () {
     if (!state.members.length) {
-      toast('먼저 구성원에서 이름과 얼굴을 등록해 주세요.', 'bad');
+      toast('먼저 직원 탭에서 이름과 얼굴을 등록해 주세요.', 'bad');
       return;
     }
     askPin({
@@ -1510,13 +1510,13 @@
   var XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
   /* ---------------------------------------------------------
-     9. 구성원
+     9. 직원
      --------------------------------------------------------- */
   function renderMembers() {
     $('#memberCount').textContent = state.members.length + '명';
     var grid = $('#memberGrid');
     if (!state.members.length) {
-      grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1"><div class="ico">🙂</div><p>등록된 구성원이 없어요. 위에서 이름과 얼굴을 등록해 주세요.</p></div>';
+      grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1"><div class="ico">🙂</div><p>등록된 직원이 없어요. 위에서 이름과 얼굴을 등록해 주세요.</p></div>';
       return;
     }
     grid.innerHTML = state.members.slice().sort(function (a, b) {
@@ -1544,7 +1544,7 @@
     if (btn.dataset.act === 'retake') {
       regOpen(m);
     } else if (btn.dataset.act === 'del') {
-      askConfirm('구성원 삭제', m.name + '님을 목록에서 삭제할까요?\n지금까지의 출퇴근 기록은 그대로 남습니다.', function () {
+      askConfirm('직원 삭제', m.name + '님을 목록에서 삭제할까요?\n지금까지의 출퇴근 기록은 그대로 남습니다.', function () {
         state.members = state.members.filter(function (x) { return x.id !== m.id; });
         saveMembers(); renderMembers(); renderToday(); renderStorageInfo();
         toast(m.name + '님을 삭제했어요');
@@ -1557,7 +1557,7 @@
     try {
       bytes = (localStorage.getItem(K.members) || '').length + (localStorage.getItem(K.records) || '').length;
     } catch (e) {}
-    $('#storageInfo').textContent = '구성원 ' + state.members.length + '명 · 기록 ' + state.records.length + '건 · 약 ' + Math.round(bytes / 1024) + 'KB';
+    $('#storageInfo').textContent = '직원 ' + state.members.length + '명 · 기록 ' + state.records.length + '건 · 약 ' + Math.round(bytes / 1024) + 'KB';
   }
 
   /* ---------------- 얼굴 등록 모달 ---------------- */

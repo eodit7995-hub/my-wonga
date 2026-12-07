@@ -394,7 +394,7 @@ button { cursor: pointer; }
   scrollbar-width: none;
 }
 .today-strip::-webkit-scrollbar { display: none; }
-/* 구성원 한 명당 한 줄: 출근 칩 + 퇴근 칩 */
+/* 직원 한 명당 한 줄: 출근 칩 + 퇴근 칩 */
 .today-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .chip.is-none { opacity: .55; }
 .chip.is-none .k { background: #c3ccc8; }
@@ -622,7 +622,7 @@ table.tbl .t-none { color: #b6bfbb; }
 .empty-state .ico { font-size: 34px; }
 .empty-state p { margin: 8px 0 0; font-size: 14px; font-weight: 700; }
 
-/* ---------------- 구성원 관리 ---------------- */
+/* ---------------- 직원 관리 ---------------- */
 .add-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
 .member-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
 .member {

@@ -10,7 +10,7 @@
 <meta name="description" content="얼굴인식 출퇴근 키오스크">
 <title>출퇴근</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%230f6b57'/%3E%3Ccircle cx='32' cy='25' r='9' fill='%23fff'/%3E%3Cpath d='M15 55c0-9 7.6-16 17-16s17 7 17 16z' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=2026-12-07t">
+<link rel="stylesheet" href="styles.css?v=2026-12-07u">
 </head>
 <body>
 <div class="app">
@@ -46,7 +46,7 @@
       <span>기록</span>
     </button>
     <button class="tab" type="button" data-view="members" role="tab" aria-selected="false">
-      <span>구성원</span>
+      <span>직원</span>
     </button>
   </nav>
 
@@ -110,8 +110,8 @@
           </div>
           <div class="today-strip" id="todayStrip"><span class="empty-mini">아직 오늘 기록이 없어요</span></div>
           <div class="setup-banner" id="setupBanner" hidden>
-            <span>아직 등록된 구성원이 없어요. 이름과 얼굴을 먼저 등록해 주세요.</span>
-            <button class="btn btn-brand btn-sm" id="btnGoMembers" type="button">구성원 등록</button>
+            <span>아직 등록된 직원이 없어요. 이름과 얼굴을 먼저 등록해 주세요.</span>
+            <button class="btn btn-brand btn-sm" id="btnGoMembers" type="button">직원 등록</button>
           </div>
         </div>
 
@@ -149,8 +149,8 @@
       </div>
     </section>
 
-    <!-- ================= 구성원 ================= -->
-    <section class="view" id="view-members" role="tabpanel" aria-label="구성원">
+    <!-- ================= 직원 ================= -->
+    <section class="view" id="view-members" role="tabpanel" aria-label="직원">
       <div class="panel-stack">
 
         <div class="card">
@@ -169,8 +169,8 @@
         <div class="card">
           <div class="card-head">
             <div>
-              <h2>등록된 구성원 <span class="count-pill" id="memberCount">0명</span></h2>
-              <p class="card-sub">얼굴을 다시 찍으면 같은 이름의 구성원이 새 얼굴로 바뀝니다.</p>
+              <h2>등록된 직원 <span class="count-pill" id="memberCount">0명</span></h2>
+              <p class="card-sub">얼굴을 다시 찍으면 같은 이름의 직원이 새 얼굴로 바뀝니다.</p>
             </div>
           </div>
           <div class="member-grid" id="memberGrid"></div>
@@ -203,7 +203,7 @@
           <div class="setting-row danger-row">
             <div class="setting-label">
               <strong>출퇴근 기록 전체 삭제</strong>
-              <span id="storageInfo">구성원과 기록은 이 기기에만 저장됩니다.</span>
+              <span id="storageInfo">직원과 기록은 이 기기에만 저장됩니다.</span>
             </div>
             <button class="btn btn-danger-ghost" id="btnClearRecords" type="button">기록 모두 지우기</button>
           </div>
@@ -463,7 +463,7 @@
     <div class="modal-body">
       <p class="edit-desc">빠뜨린 출퇴근을 관리자가 직접 넣습니다. 같은 날 같은 구분 기록이 있으면 그 시각으로 바뀝니다.</p>
       <div class="edit-fields">
-        <label class="field"><span>구성원</span>
+        <label class="field"><span>직원</span>
           <select class="select" id="addMember"></select></label>
         <label class="field"><span>날짜</span>
           <input class="input" id="addDate" type="date"></label>
@@ -489,6 +489,6 @@
 
 <script src="vendor/face-api.js"></script>
 <script src="vendor/xlsx.mini.min.js"></script>
-<script src="app.js?v=2026-12-07t"></script>
+<script src="app.js?v=2026-12-07u"></script>
 </body>
 </html>
