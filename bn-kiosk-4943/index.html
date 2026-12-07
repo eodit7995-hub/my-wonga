@@ -10,7 +10,7 @@
 <meta name="description" content="얼굴인식 출퇴근 키오스크">
 <title>출퇴근</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%230f6b57'/%3E%3Ccircle cx='32' cy='25' r='9' fill='%23fff'/%3E%3Cpath d='M15 55c0-9 7.6-16 17-16s17 7 17 16z' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=2026-12-07p">
+<link rel="stylesheet" href="styles.css?v=2026-12-07q">
 </head>
 <body>
 <div class="app">
@@ -43,7 +43,7 @@
       <span>출퇴근</span>
     </button>
     <button class="tab" type="button" data-view="records" role="tab" aria-selected="false">
-      <span>기록 보기</span>
+      <span>기록</span>
     </button>
     <button class="tab" type="button" data-view="members" role="tab" aria-selected="false">
       <span>구성원</span>
@@ -118,8 +118,8 @@
       </div>
     </section>
 
-    <!-- ================= 기록 보기 ================= -->
-    <section class="view" id="view-records" role="tabpanel" aria-label="기록 보기">
+    <!-- ================= 기록 ================= -->
+    <section class="view" id="view-records" role="tabpanel" aria-label="기록">
       <div class="panel-stack">
 
         <div class="card toolbar">
@@ -288,7 +288,7 @@
             <summary>무엇이 자동으로 되나요?</summary>
             <ul>
               <li>직원이 얼굴로 <b>출근·퇴근</b>을 찍으면 그 날짜·직원 줄이 시트에 생기거나 새 값으로 바뀝니다.</li>
-              <li>기록 보기에서 <b>수정·삭제</b>해도 시트가 같이 바뀝니다.</li>
+              <li>기록에서 <b>수정·삭제</b>해도 시트가 같이 바뀝니다.</li>
               <li>시트 탭 — <b>일별출퇴근</b>(날짜·직원 한 줄, 급여 계산용) · <b>원본로그</b>(누가 언제 무엇을 찍었는지 이력) · <b>사용안내</b></li>
             </ul>
           </details>
@@ -492,6 +492,6 @@
 
 <script src="vendor/face-api.js"></script>
 <script src="vendor/xlsx.mini.min.js"></script>
-<script src="app.js?v=2026-12-07p"></script>
+<script src="app.js?v=2026-12-07q"></script>
 </body>
 </html>
