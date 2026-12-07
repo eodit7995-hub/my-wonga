@@ -83,8 +83,12 @@ button { cursor: pointer; }
   box-shadow: 0 4px 12px rgba(15, 107, 87, .25);
 }
 .brand-mark svg { width: 26px; height: 26px; }
-.brand-txt { display: flex; flex-direction: column; justify-content: center; line-height: 1.2; min-width: 0; }
-.brand-txt strong { font-size: 20px; letter-spacing: -0.3px; }
+.brand-txt { display: flex; flex-direction: column; justify-content: center; line-height: 1.2; min-width: 0; overflow: hidden; }
+.brand-txt strong {
+  font-size: 20px; letter-spacing: -0.3px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  max-width: 100%;
+}
 .brand-txt span { font-size: 12.5px; color: var(--muted); }
 
 .clock { text-align: center; flex: 0 0 auto; }
@@ -146,6 +150,7 @@ button { cursor: pointer; }
 }
 .tab {
   flex: 1;
+  min-width: 0;
   border: 0;
   background: transparent;
   border-radius: 12px;
@@ -154,9 +159,11 @@ button { cursor: pointer; }
   font-weight: 700;
   color: var(--ink-2);
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  white-space: nowrap;
   transition: background .15s, color .15s;
 }
-.tab-ico { font-size: 17px; }
+.tab span { white-space: nowrap; }
+.tab-ico { font-size: 17px; flex: 0 0 auto; line-height: 1; }
 .tab.is-active {
   background: var(--brand);
   color: #fff;
@@ -223,6 +230,7 @@ button { cursor: pointer; }
 
 .cam-hint {
   position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
+  width: max-content;
   max-width: calc(100% - 24px);
   background: rgba(8, 20, 16, .62);
   color: #fff;
@@ -849,16 +857,61 @@ table.tbl .t-none { color: #b6bfbb; }
 .toast.bad { background: #96201a; }
 @keyframes toastIn { from { opacity: 0; transform: translateY(8px); } }
 
-/* ---------------- 작은 화면 보정 ---------------- */
-@media (max-width: 520px) {
-  .clock-date { display: none; }
-  .brand-txt strong { font-size: 16px; }
-  .stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* ================= 모바일 세로 화면(폰) =================
+   헤더 2줄 배치 · 탭 한 줄 유지 · 카메라 4:3 확보 */
+@media (max-width: 640px) {
+  /* 헤더: 1줄차 로고+제목+전체화면, 2줄차 시계+AI 배지 */
+  .topbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "brand full"
+      "clock chip";
+    align-items: center;
+    gap: 6px 10px;
+    padding: 0 2px;
+  }
+  .brand { grid-area: brand; }
+  .brand-txt strong { font-size: 19px; letter-spacing: -0.4px; }
+  .top-actions { display: contents; }
+  #btnFull { grid-area: full; width: 38px; height: 38px; font-size: 17px; border-radius: 11px; }
+  .clock {
+    grid-area: clock;
+    text-align: left;
+    display: flex; align-items: baseline; gap: 8px;
+    min-width: 0; overflow: hidden;
+  }
+  .clock-time { font-size: 30px; letter-spacing: -0.8px; }
+  .clock-date { margin-top: 0; font-size: 12px; white-space: nowrap; }
+  .status-chip { grid-area: chip; justify-self: end; font-size: 12px; padding: 7px 11px; gap: 6px; }
+
+  /* 탭: 3개 모두 한 줄 */
+  .tabs { gap: 6px; padding: 4px; border-radius: 14px; }
+  .tab { padding: 9px 4px; font-size: 14.5px; gap: 5px; border-radius: 11px; }
+  .tab-ico { font-size: 15px; }
+
+  /* 키오스크: 카메라가 납작해지지 않도록 최소 높이 확보 + 필요하면 세로 스크롤 */
+  .view.is-active { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  .kiosk { height: auto; min-height: 100%; gap: 10px;
+    grid-template-rows: minmax(260px, 1fr) auto auto; }
+  .cam-card { padding: 8px; }
+  .cam-stage { min-height: 244px; }
+  .face-guide .oval { width: min(58%, 240px); max-height: 78%; }
+  .actions { gap: 10px; }
   .act { min-height: 84px; padding: 10px 12px; gap: 8px; }
   .act-ico { width: 40px; height: 40px; }
+  .today-card { padding: 10px 12px; }
+  .today-strip { max-height: 128px; }
+  .setup-banner { font-size: 12.5px; padding: 9px 10px; gap: 8px; }
+
+  .stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .reg-modal .modal-body { grid-template-columns: 1fr; }
   .toolbar-row { gap: 8px; }
   .toolbar-row .btn-brand { width: 100%; }
+}
+
+@media (max-width: 359px) {
+  .clock-date { display: none; }
 }
 @media (max-height: 560px) {
   .today-card { padding: 8px 12px; }
