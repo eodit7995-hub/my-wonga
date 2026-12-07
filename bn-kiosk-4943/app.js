@@ -2141,6 +2141,7 @@
   $('#tgOn').addEventListener('change', function () {
     state.tg.on = !!this.checked;
     saveTg();
+    tgPollKick();
     if (state.tg.on && (!state.tg.token || !state.tg.chat)) {
       tgMsg('알림을 켰지만 토큰·채팅 ID가 비어 있어요. 두 칸을 채우고 [저장]해 주세요.', 'bad');
     } else {
@@ -2161,9 +2162,11 @@
     var v = tgReadInputs();
     if (v.err) { tgMsg(v.err, 'bad'); return; }
     $('#tgToken').value = v.token;
+    if (v.token !== state.tg.token || String(v.chat) !== String(state.tg.chat)) tgResetOffset();
     state.tg.token = v.token;
     state.tg.chat = v.chat;
     saveTg();
+    tgPollKick();
     tgMsg('저장했어요. [✈️ 테스트 보내기]로 실제 전송을 확인해 보세요. ' +
       (state.tg.on ? '알림은 켜져 있습니다.' : '알림을 켜려면 위 스위치를 켜 주세요.'), 'ok');
     toast('텔레그램 설정을 저장했어요');
@@ -2233,6 +2236,234 @@
       tgBusy = false; btn.disabled = false; btn.textContent = old;
     }
   });
+
+  /* ---------------------------------------------------------
+     10-1. 텔레그램 원격 조회 — 봇에게 '기록'/'엑셀'을 보내면 요약 + 엑셀
+     - 가게 패드 화면이 켜져 있는 동안 15초마다 getUpdates로 새 명령 확인
+     - 설정된 채팅 ID에서 온 메시지만 처리 (다른 사람 메시지는 무시)
+     - 처음 켤 때는 쌓여 있던 과거 메시지를 건너뛰고 새 메시지만 응답
+     --------------------------------------------------------- */
+  var TG_OFFSET_KEY = 'bnck_tg_offset_v1';
+  var TG_POLL_MS = 15000;
+  var tgPollTimer = null;
+  var tgPollBusy = false;        // 중복 요청 방지 락
+  var tgOffset = null;           // null = 아직 맞추지 않음
+
+  function tgLoadOffset() {
+    try {
+      var v = localStorage.getItem(TG_OFFSET_KEY);
+      if (v == null || v === '') return null;
+      var n = Number(v);
+      return isFinite(n) && n >= 0 ? n : null;
+    } catch (e) { return null; }
+  }
+  function tgSaveOffset(n) {
+    tgOffset = n;
+    try { localStorage.setItem(TG_OFFSET_KEY, String(n)); } catch (e) {}
+  }
+  /* 토큰·채팅이 바뀌면 오프셋을 버리고 다시 맞춘다 */
+  function tgResetOffset() {
+    tgOffset = null;
+    try { localStorage.removeItem(TG_OFFSET_KEY); } catch (e) {}
+  }
+
+  function tgHelpText() {
+    return '📖 사용할 수 있는 명령어\n' +
+      '• 기록 · 엑셀 · 이번달 — 이번 달 누적 요약과 엑셀 파일\n' +
+      '• 전체 — 전체 기간 누적 요약과 엑셀 파일\n' +
+      '• 11월 · 2611 · 2026-11 — 그 달 누적 요약과 엑셀 파일';
+  }
+
+  /* 월만 줄 때: 기록이 있는 가장 최근 연도, 없으면 올해(아직 오지 않은 달이면 작년) */
+  function tgMonthPeriod(y, m) {
+    if (!(m >= 1 && m <= 12)) return null;
+    if (y != null) {
+      if (!(y >= 2000 && y <= 2100)) return null;
+      return { y: y, m: m };
+    }
+    var best = null;
+    state.records.forEach(function (r) {
+      if (r.m !== m) return;
+      if (best === null || r.y > best) best = r.y;
+    });
+    if (best !== null) return { y: best, m: m };
+    var p = nowParts();
+    return { y: m > p.m ? p.y - 1 : p.y, m: m };
+  }
+
+  /* 명령어 → { y, m } (해당 월) | { all:true } (전체) | { help:true } | null */
+  function tgParseCommand(text) {
+    var t = String(text == null ? '' : text).trim().toLowerCase();
+    if (!t) return null;
+    t = t.replace(/@[a-z0-9_]+$/i, '');       // 그룹에서 /기록@봇이름 으로 와도 처리
+    t = t.replace(/^\/+/, '').replace(/\s+/g, '');
+    if (!t) return null;
+    if (t === '도움' || t === 'help' || t === '명령어' || t === '?') return { help: true };
+    if (t === '전체') return { all: true };
+    if (t === '기록' || t === '엑셀' || t === '이번달') {
+      var p = nowParts();
+      return { y: p.y, m: p.m };
+    }
+    var mm;
+    if ((mm = /^(\d{4})-(\d{1,2})월?$/.exec(t))) return tgMonthPeriod(Number(mm[1]), Number(mm[2]));
+    if ((mm = /^(\d{4})(\d{2})$/.exec(t))) return tgMonthPeriod(Number(mm[1]), Number(mm[2]));
+    if ((mm = /^(\d{2})(\d{2})$/.exec(t))) return tgMonthPeriod(2000 + Number(mm[1]), Number(mm[2]));
+    if ((mm = /^(\d{1,2})월$/.exec(t))) return tgMonthPeriod(null, Number(mm[1]));
+    return null;
+  }
+
+  function tgPeriodLabel(p) {
+    return p.all ? '전체' : (p.y + '년 ' + p.m + '월');
+  }
+  function tgPeriodRows(p) {
+    return p.all ? allDayRows() : dayRows(p.y, p.m);
+  }
+  function tgXlsxName(p) {
+    return p.all
+      ? '백년식당_출퇴근기록_전체.xlsx'
+      : '백년식당_출퇴근기록_' + p.y + pad2(p.m) + '.xlsx';
+  }
+
+  /* 직원별 누적 요약 텍스트 */
+  function tgSummaryText(p, rows) {
+    if (!rows.length) return '📊 해당 기간 출퇴근 기록이 아직 없어요.';
+    var now = nowParts();
+    var stamp = pad2(now.m) + '/' + pad2(now.d) + ' ' + now.time;
+    var groups = {};
+    rows.forEach(function (r) {
+      var k = r.memberId || r.name;
+      if (!groups[k]) groups[k] = { name: r.name, days: 0, min: 0 };
+      if (r.inT !== null) groups[k].days++;
+      var w = workMinutes(r);
+      if (w != null) groups[k].min += w;
+    });
+    var keys = Object.keys(groups).sort(function (a, b) {
+      return groups[a].name.localeCompare(groups[b].name, 'ko');
+    });
+    var lines = ['📊 백년식당 ' + tgPeriodLabel(p) + ' 누적 (' + stamp + ' 기준)'];
+    keys.forEach(function (k) {
+      var g = groups[k];
+      lines.push('• ' + g.name + ': 출근 ' + g.days + '일 · ' + fmtMinutes(g.min || 0) + ' (' + rateHours(g.min || 0) + 'h)');
+    });
+    return lines.join('\n');
+  }
+
+  /* 해당 기간 엑셀 파일(File) — 기록이 있을 때만 */
+  function tgPeriodFile(p, rows) {
+    if (!rows.length) return null;
+    var wb = buildXlsx(rows);
+    if (!wb) return null;
+    var out = XLSX.write(wb, { bookType: 'xlsx', type: 'array', compression: true });
+    try {
+      return new File([out], tgXlsxName(p), { type: XLSX_MIME });
+    } catch (e) { return null; }
+  }
+
+  /* sendDocument (multipart/form-data) */
+  async function tgPostDocument(token, chat, file) {
+    var res;
+    try {
+      var fd = new FormData();
+      fd.append('chat_id', String(chat));
+      fd.append('document', file);
+      res = await fetch(TG_API + token + '/sendDocument', { method: 'POST', body: fd });
+    } catch (e) {
+      throw new Error('인터넷에 연결하지 못했어요. 태블릿의 Wi-Fi를 확인해 주세요.');
+    }
+    var j = null;
+    try { j = await res.json(); } catch (e) {}
+    if (!j || j.ok !== true) throw new Error(tgErrorText(j, res.status));
+    return j;
+  }
+
+  /* 실패해도 직원 출퇴근 화면에 영향 없이 조용히 넘어간다 */
+  function tgSendText(text) {
+    return tgPost(state.tg.token, state.tg.chat, text).catch(function (e) {
+      console.warn('[telegram]', (e && e.message) || e);
+    });
+  }
+
+  /* 요약 텍스트 + (기록이 있으면) 엑셀 파일 */
+  async function tgReplyPeriod(p) {
+    var rows = tgPeriodRows(p);
+    await tgSendText(tgSummaryText(p, rows));
+    if (!rows.length) return;
+    var file = tgPeriodFile(p, rows);
+    if (!file) return;
+    try {
+      await tgPostDocument(state.tg.token, state.tg.chat, file);
+      var np = nowParts();
+      state.tg.lastAt = String(np.y).slice(2) + pad2(np.m) + pad2(np.d) + ' ' + np.time;
+      state.tg.lastOk = true;
+      saveTg();
+    } catch (e) {
+      console.warn('[telegram]', (e && e.message) || e);
+    }
+  }
+
+  /* getUpdates 한 번 — sync=true 면 지금까지의 최신 1건만 받아 오프셋을 맞춘다 */
+  async function tgFetchUpdates(token, sync) {
+    var url = TG_API + token + '/getUpdates?timeout=0' +
+      (sync ? '&offset=-1&limit=1' : '&offset=' + encodeURIComponent(String(tgOffset == null ? 0 : tgOffset)) + '&limit=20');
+    var res = await fetch(url);
+    var j = null;
+    try { j = await res.json(); } catch (e) {}
+    if (!j || j.ok !== true) throw new Error(tgErrorText(j, res.status));
+    return j;
+  }
+
+  async function tgHandleUpdate(u) {
+    var msg = u && u.message;
+    if (!msg || !msg.chat || msg.chat.id == null) return;
+    // 보안: 설정된 채팅에서 온 메시지만 처리
+    if (String(msg.chat.id) !== String(state.tg.chat)) return;
+    var cmd = tgParseCommand(msg.text);
+    if (cmd && cmd.help) { await tgSendText(tgHelpText()); return; }
+    if (!cmd) {
+      await tgSendText("'기록' · '전체' · '11월' 중 하나를 보내 주세요.\n'도움'을 보내면 안내를 드려요.");
+      return;
+    }
+    await tgReplyPeriod(cmd);
+  }
+
+  async function tgPollOnce() {
+    if (tgPollBusy) return;
+    if (!tgReady() || document.visibilityState !== 'visible') return;
+    tgPollBusy = true;
+    try {
+      if (tgOffset == null) {
+        // 처음: 쌓여 있던 과거 메시지는 무시하고 지금 이후 것만 처리
+        var j0 = await tgFetchUpdates(state.tg.token, true);
+        var latest = 0;
+        (j0.result || []).forEach(function (u) {
+          var n = Number(u.update_id) || 0;
+          if (n > latest) latest = n;
+        });
+        tgSaveOffset(latest ? latest + 1 : 0);
+        return;
+      }
+      var j = await tgFetchUpdates(state.tg.token, false);
+      var ups = (j.result || []).slice().sort(function (a, b) {
+        return (Number(a.update_id) || 0) - (Number(b.update_id) || 0);
+      });
+      for (var i = 0; i < ups.length; i++) {
+        var next = (Number(ups[i].update_id) || 0) + 1;
+        if (tgOffset == null || next > tgOffset) tgSaveOffset(next);
+        await tgHandleUpdate(ups[i]);
+      }
+    } catch (e) {
+      console.warn('[telegram]', (e && e.message) || e);   // 실패는 조용히 무시
+    } finally {
+      tgPollBusy = false;
+    }
+  }
+
+  function tgPollStart() {
+    if (tgOffset == null) tgOffset = tgLoadOffset();
+    if (tgPollTimer == null) tgPollTimer = setInterval(tgPollOnce, TG_POLL_MS);
+    tgPollOnce();
+  }
+  function tgPollKick() { tgPollOnce(); }
 
   /* ---------------------------------------------------------
      11. 접근 잠금 (관리자 비밀번호)
@@ -2491,6 +2722,7 @@
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'visible') {
       keepAwake();
+      tgPollKick();   // 탭으로 돌아오면 텔레그램 명령을 바로 확인
       if (!$('#lockScreen').hidden) return;   // 잠금 중에는 카메라를 켜지 않음
       if (!state.cameraReady || !state.stream || !state.stream.active) {
         if ($('#view-kiosk').classList.contains('is-active')) startCamera();
@@ -2518,6 +2750,7 @@
     renderMembers();
     renderStorageInfo();
     tgSetupUI();
+    tgPollStart();
     fillSelects();
     renderRecords();
     keepAwake();
@@ -2550,6 +2783,13 @@
       makeThumb: makeThumb,
       tgText: tgText,
       tgPost: tgPost,
+      tgPollOnce: tgPollOnce,
+      tgPollKick: tgPollKick,
+      tgParseCommand: tgParseCommand,
+      tgSummaryText: tgSummaryText,
+      tgPeriodRows: tgPeriodRows,
+      tgHandleUpdate: tgHandleUpdate,
+      tgReplyPeriod: tgReplyPeriod,
       tgNotifyRecord: tgNotifyRecord,
       tgStatusText: tgStatusText,
       addMemberFromImage: async function (img, name) {

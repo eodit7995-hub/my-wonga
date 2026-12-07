@@ -10,7 +10,7 @@
 <meta name="description" content="백년식당 얼굴인식 출퇴근 키오스크">
 <title>백년식당 출퇴근</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%230f6b57'/%3E%3Ccircle cx='32' cy='25' r='9' fill='%23fff'/%3E%3Cpath d='M15 55c0-9 7.6-16 17-16s17 7 17 16z' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=2026-12-07d">
+<link rel="stylesheet" href="styles.css?v=2026-12-07e">
 </head>
 <body>
 <div class="app">
@@ -260,6 +260,7 @@
             <div>
               <h2>📨 텔레그램 실시간 알림</h2>
               <p class="card-sub">직원이 출근·퇴근을 찍으면 사장님 텔레그램으로 바로 알려 드립니다.</p>
+              <p class="card-sub" id="tgRemoteHint">텔레그램 봇에 '기록' 또는 '엑셀'을 보내면 이번 달 누적 요약과 엑셀 파일을 바로 받을 수 있어요. (가게 패드 화면이 켜져 있을 때 응답)</p>
             </div>
           </div>
 
@@ -305,6 +306,7 @@
               <li><b>[저장]</b> → <b>[✈️ 테스트 보내기]</b> 로 텔레그램에 메시지가 오는지 확인 → <b>알림 켜기</b> 스위치를 켭니다.</li>
             </ol>
             <p class="help-note">※ 알림 문구는 <b>YYMMDD 출근 홍길동 09:00</b> 형식입니다. 설정은 이 기기에만 저장되어, 링크를 지인에게 공유해도 매장마다 따로 쓰입니다.</p>
+            <p class="help-note">※ 봇에게 보낼 수 있는 명령 — <b>기록</b> · <b>엑셀</b> · <b>이번달</b>(이번 달) / <b>전체</b>(전체 기간) / <b>11월</b> · <b>2611</b> · <b>2026-11</b>(그 달) / <b>도움</b>. 결과는 설정한 채팅 ID로만 가고, 가게 패드 화면이 켜져 있는 동안 15초마다 확인합니다.</p>
           </details>
         </div>
 
@@ -506,6 +508,6 @@
 
 <script src="vendor/face-api.js"></script>
 <script src="vendor/xlsx.mini.min.js"></script>
-<script src="app.js?v=2026-12-07d"></script>
+<script src="app.js?v=2026-12-07e"></script>
 </body>
 </html>
