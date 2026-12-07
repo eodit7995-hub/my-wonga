@@ -2436,24 +2436,6 @@
     list.forEach(function (d) { shSyncPair(d.date, d.name, d.memberId, log); });
   }
 
-  /* 기기 전체 기록(일별)을 시트로 한 번에 올리기 */
-  function shSyncAllRows(rows) {
-    if (!shReady()) return 0;
-    var list = rows.map(function (r) {
-      var dp = dateParts(r.date) || { y: r.y, m: r.m, d: r.d, dow: r.dow };
-      var w = workMinutes(r);
-      return {
-        year: dp.y, month: dp.m, day: dp.d, weekday: DOW[dp.dow], name: r.name,
-        inTime: r.inT === null ? '' : r.inRec.time,
-        outTime: r.outT === null ? '' : r.outRec.time,
-        durationText: w == null ? (r.inT === null ? '미출근' : '미퇴근') : (fmtMinutes(w) || ''),
-        decimalHours: w == null ? '' : rateHours(w)
-      };
-    });
-    shQueue({ action: 'syncAll', rows: list });
-    return list.length;
-  }
-
   function shStatusRender() {
     var el = $('#shStatus');
     if (!el || !state.sheet) return;
@@ -2482,16 +2464,6 @@
   function shSetupUI() {
     var open = $('#shOpen');
     if (open) open.setAttribute('href', SH_SHEET_URL);
-    var b = $('#btnSheetSyncAll');
-    if (b) b.addEventListener('click', function () {
-      if (!shReady()) { toast('구글 시트 연동이 꺼져 있어요.', 'bad'); return; }
-      var rows = allDayRows();
-      if (!rows.length) { toast('기기에 보낼 출퇴근 기록이 없어요.', 'bad'); return; }
-      askConfirm('시트로 보내기', '기기에 있는 출퇴근 기록 ' + rows.length + '일치를 구글 시트 <일별출퇴근>에 올립니다.\n시트의 기존 내용은 이 기록으로 바뀝니다. 계속할까요?', function () {
-        shSyncAllRows(rows);
-        toast('시트로 보내는 중이에요. 잠시 뒤 시트를 확인해 보세요.');
-      }, '보내기');
-    });
     shStatusRender();
   }
 
@@ -2826,7 +2798,6 @@
       buildXlsx: buildXlsx,
       shDayOf: shDayOf,
       shSyncPair: shSyncPair,
-      shSyncAllRows: shSyncAllRows,
       shFlush: shFlush,
       shQueue: shQueue,
       shStatusRender: shStatusRender,
