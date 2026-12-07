@@ -2639,14 +2639,6 @@
     if (pinBuf.length === lockCfg.len) submitPin();
   });
 
-  function lockNow() {
-    try { localStorage.removeItem(K.auth); } catch (e) {}
-    showLock();
-    toast('잠갔어요');
-  }
-  var btnLockNow = $('#btnLockNow');
-  if (btnLockNow) btnLockNow.addEventListener('click', lockNow);
-
   /* 비밀번호 변경 */
   $('#btnChangePin').addEventListener('click', function () {
     $('#pinCur').value = '';
