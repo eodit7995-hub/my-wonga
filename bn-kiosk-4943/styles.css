@@ -58,6 +58,7 @@ button { cursor: pointer; }
   height: 100vh;
   height: 100dvh;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto minmax(0, 1fr);
   padding:
     max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
@@ -456,6 +457,8 @@ button { cursor: pointer; }
   padding-bottom: 6px;
   -webkit-overflow-scrolling: touch;
 }
+/* 카드 안의 넓은 표(nowrap)가 화면 폭을 밀어내지 않도록 — 가로 스크롤은 .tbl-wrap 안에서만 */
+.panel-stack > * { min-width: 0; }
 .card {
   background: var(--surface);
   border-radius: var(--radius);
@@ -492,6 +495,9 @@ button { cursor: pointer; }
 .btn-danger-ghost { background: #fdecea; border-color: #f3c3be; color: var(--bad); }
 .btn-sm { padding: 8px 12px; font-size: 13px; }
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.btn-share { background: #e8f4f1; border-color: #bfdcd4; color: var(--brand); }
+.btn-share:hover { background: #dceee9; }
+.export-btns { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 .input, .select {
   width: 100%;
@@ -925,6 +931,28 @@ table.tbl .t-none { color: #b6bfbb; }
   .reg-modal .modal-body { grid-template-columns: 1fr; }
   .toolbar-row { gap: 8px; }
   .toolbar-row .btn-brand { width: 100%; }
+
+  /* 엑셀 다운로드·드라이브 보내기: 폰에서는 두 버튼을 한 줄에 나란히(가로 넘침 없이) */
+  .toolbar-row .export-btns {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+  .toolbar-row .export-btns .btn {
+    width: 100%; min-width: 0;
+    padding-left: 6px; padding-right: 6px;
+    font-size: 13.5px; white-space: nowrap;
+  }
+
+  /* 구성원 → 엑셀/드라이브 버튼은 라벨 아래 한 줄에 나란히 */
+  .setting-row.setting-export { flex-wrap: wrap; row-gap: 8px; }
+  .setting-row.setting-export .btn-row { width: 100%; justify-content: flex-start; flex-wrap: nowrap; }
+  .setting-row.setting-export .btn-row .btn {
+    flex: 1 1 0; min-width: 0;
+    padding-left: 6px; padding-right: 6px;
+    font-size: 13.5px; white-space: nowrap;
+  }
 
   /* 텔레그램 설정: 폰에서는 버튼을 한 줄 가득, 손가락으로 누르기 쉽게 */
   .tg-actions .btn { flex: 1 1 auto; }

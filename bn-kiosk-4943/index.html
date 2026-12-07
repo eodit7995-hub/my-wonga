@@ -10,7 +10,7 @@
 <meta name="description" content="백년식당 얼굴인식 출퇴근 키오스크">
 <title>백년식당 출퇴근</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%230f6b57'/%3E%3Ccircle cx='32' cy='25' r='9' fill='%23fff'/%3E%3Cpath d='M15 55c0-9 7.6-16 17-16s17 7 17 16z' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=2026-12-07c">
+<link rel="stylesheet" href="styles.css?v=2026-12-07d">
 </head>
 <body>
 <div class="app">
@@ -153,9 +153,14 @@
             <button class="btn btn-ghost" id="btnAddRecord" type="button">
               <span aria-hidden="true">＋</span> 기록 직접 등록
             </button>
-            <button class="btn btn-brand" id="btnXlsx" type="button">
-              <span aria-hidden="true">📊</span> 엑셀 다운로드
-            </button>
+            <div class="export-btns">
+              <button class="btn btn-brand" id="btnXlsx" type="button">
+                <span aria-hidden="true">📊</span> 엑셀 다운로드
+              </button>
+              <button class="btn btn-share" id="btnShare" type="button">
+                <span aria-hidden="true">📤</span> 드라이브로 보내기
+              </button>
+            </div>
           </div>
         </div>
 
@@ -163,7 +168,7 @@
 
         <div class="card" id="recordsBody"></div>
 
-        <p class="note">※ 기록은 이 태블릿(브라우저)에 저장됩니다. 기기를 바꾸거나 브라우저 데이터를 지우면 사라지니, 가끔 <b>📊 엑셀 다운로드</b>로 근무 기록을 받아 두고 <b>구성원 → ⬇ 백업 파일</b>도 보관해 두세요.</p>
+        <p class="note">※ 기록은 이 태블릿(브라우저)에 저장됩니다. 기기를 바꾸거나 브라우저 데이터를 지우면 사라지니, 가끔 <b>📊 엑셀 다운로드</b>나 <b>📤 드라이브로 보내기</b>로 근무 기록을 받아 두고 <b>구성원 → ⬇ 백업 파일</b>도 보관해 두세요.</p>
       </div>
     </section>
 
@@ -207,13 +212,14 @@
           <p class="setting-hint">카메라 위 작은 숫자(오차)가 지금 얼굴과 등록된 얼굴의 차이입니다. 내 얼굴이 0.3대인데 다른 사람이 인식되면 0.02씩 낮춰 보세요.</p>
           <p class="setting-hint th-note" id="thNote" hidden></p>
 
-          <div class="setting-row">
+          <div class="setting-row setting-export">
             <div class="setting-label">
               <strong>출퇴근 엑셀 다운로드</strong>
-              <span>전체 기간 출퇴근을 일별 근무시간·시급 계산용 엑셀(.xlsx)로 받습니다.</span>
+              <span>전체 기간 출퇴근을 일별 근무시간·시급 계산용 엑셀(.xlsx)로 받거나, 구글 드라이브·카톡으로 바로 보냅니다.</span>
             </div>
             <div class="btn-row">
               <button class="btn btn-brand" id="btnXlsxAll" type="button">📊 엑셀 다운로드</button>
+              <button class="btn btn-share" id="btnShareAll" type="button">📤 드라이브로 보내기</button>
             </div>
           </div>
 
@@ -500,6 +506,6 @@
 
 <script src="vendor/face-api.js"></script>
 <script src="vendor/xlsx.mini.min.js"></script>
-<script src="app.js?v=2026-12-07c"></script>
+<script src="app.js?v=2026-12-07d"></script>
 </body>
 </html>

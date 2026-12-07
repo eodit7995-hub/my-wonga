@@ -1515,6 +1515,54 @@
     toast(label + ' 기록 ' + rows.length + '줄을 엑셀(.xlsx)로 내려받았어요');
   }
 
+  /* ---------------------------------------------------------
+     공유 시트(Web Share API) — 엑셀 파일을 구글 드라이브·카톡 등으로 바로 보내기
+     - 파일 공유 지원 기기: navigator.share({ files })로 안드로이드 공유 창
+     - 미지원 기기(PC 브라우저 등): 일반 다운로드로 대체
+     --------------------------------------------------------- */
+  var XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+  /* 엑셀 생성 로직 재사용 → 공유용 File 객체 */
+  function buildXlsxFile(rows) {
+    var wb = buildXlsx(rows);
+    if (!wb) return null;
+    var out = XLSX.write(wb, { bookType: 'xlsx', type: 'array', compression: true });
+    var name = xlsxFileName();
+    try {
+      return new File([out], name, { type: XLSX_MIME });
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function canShareFile(file) {
+    try {
+      return !!(file && navigator.canShare && navigator.canShare({ files: [file] }));
+    } catch (e) { return false; }
+  }
+
+  /* 파일 공유를 못 하는 기기: 같은 파일을 일반 다운로드로 저장 */
+  function fallbackDownloadXlsx(rows) {
+    if (!saveXlsx(rows)) return;
+    toast('이 기기에서는 공유 창을 지원하지 않아 엑셀 파일로 저장했어요.');
+  }
+
+  function shareXlsx(rows, label) {
+    if (!rows.length) { toast('내보낼 기록이 없어요.', 'bad'); return; }
+    var file = buildXlsxFile(rows);
+    if (!file) { toast('엑셀 기능을 불러오지 못했어요. 화면을 새로 고쳐 주세요.', 'bad'); return; }
+    if (typeof navigator.share !== 'function' || !canShareFile(file)) {
+      fallbackDownloadXlsx(rows);
+      return;
+    }
+    navigator.share({ files: [file], title: file.name }).then(function () {
+      toast(label + ' 엑셀 파일을 공유 창으로 보냈어요');
+    }).catch(function (err) {
+      if (err && err.name === 'AbortError') return; /* 사용자가 공유 창을 닫음 */
+      fallbackDownloadXlsx(rows);
+    });
+  }
+
   /* 기록 보기: 지금 보고 있는 연·월 */
   $('#btnXlsx').addEventListener('click', function () {
     var y = Number($('#selYear').value) || nowParts().y;
@@ -1525,6 +1573,17 @@
   /* 구성원 탭: 전체 기간 */
   $('#btnXlsxAll').addEventListener('click', function () {
     downloadXlsx(allDayRows(), '전체 기간');
+  });
+
+  /* 드라이브로 보내기: 기록 보기(선택한 연·월) / 구성원(전체 기간) */
+  $('#btnShare').addEventListener('click', function () {
+    var y = Number($('#selYear').value) || nowParts().y;
+    var m = Number($('#selMonth').value) || nowParts().m;
+    shareXlsx(dayRows(y, m), y + '년 ' + m + '월');
+  });
+
+  $('#btnShareAll').addEventListener('click', function () {
+    shareXlsx(allDayRows(), '전체 기간');
   });
 
   function download(filename, text, mime) {
