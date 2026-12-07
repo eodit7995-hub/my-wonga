@@ -38,7 +38,7 @@
     try { localStorage.setItem(key, JSON.stringify(val)); return true; }
     catch (e) {
       console.error(e);
-      toast('저장 공간이 부족해요. 전체 백업 후 오래된 기록을 정리해 주세요.', 'bad');
+      toast('저장 공간이 부족해요. 오래된 기록을 정리해 주세요.', 'bad');
       return false;
     }
   }
@@ -1460,11 +1460,6 @@
   /* 분 → 시급 계산용 시간(소수점 둘째 자리) */
   function rateHours(min) { return Math.round((min / 60) * 100) / 100; }
 
-  function xlsxFileName() {
-    var p = nowParts();
-    return '백년식당_출퇴근기록_' + p.y + pad2(p.m) + pad2(p.d) + '.xlsx';
-  }
-
   /* 시트1: 날짜+직원 한 줄, 날짜 오름차순(같은 날 이름순) */
   function dailySheetAOA(rows) {
     var aoa = [XL_HEAD.slice()];
@@ -1491,104 +1486,7 @@
     return wb;
   }
 
-  function saveXlsx(rows) {
-    var wb = buildXlsx(rows);
-    if (!wb) { toast('엑셀 기능을 불러오지 못했어요. 화면을 새로 고쳐 주세요.', 'bad'); return false; }
-    var out = XLSX.write(wb, { bookType: 'xlsx', type: 'array', compression: true });
-    var blob = new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement('a');
-    a.href = url; a.download = xlsxFileName();
-    document.body.appendChild(a); a.click();
-    setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 1500);
-    return true;
-  }
-
-  function downloadXlsx(rows, label) {
-    if (!rows.length) { toast('내보낼 기록이 없어요.', 'bad'); return; }
-    if (!saveXlsx(rows)) return;
-    toast(label + ' 기록 ' + rows.length + '줄을 엑셀(.xlsx)로 내려받았어요');
-  }
-
-  /* ---------------------------------------------------------
-     공유 시트(Web Share API) — 엑셀 파일을 구글 드라이브·카톡 등으로 바로 보내기
-     - 파일 공유 지원 기기: navigator.share({ files })로 안드로이드 공유 창
-     - 미지원 기기(PC 브라우저 등): 일반 다운로드로 대체
-     --------------------------------------------------------- */
   var XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-
-  /* 엑셀 생성 로직 재사용 → 공유용 File 객체 */
-  function buildXlsxFile(rows) {
-    var wb = buildXlsx(rows);
-    if (!wb) return null;
-    var out = XLSX.write(wb, { bookType: 'xlsx', type: 'array', compression: true });
-    var name = xlsxFileName();
-    try {
-      return new File([out], name, { type: XLSX_MIME });
-    } catch (e) {
-      return null;
-    }
-  }
-
-  function canShareFile(file) {
-    try {
-      return !!(file && navigator.canShare && navigator.canShare({ files: [file] }));
-    } catch (e) { return false; }
-  }
-
-  /* 파일 공유를 못 하는 기기: 같은 파일을 일반 다운로드로 저장 */
-  function fallbackDownloadXlsx(rows) {
-    if (!saveXlsx(rows)) return;
-    toast('이 기기에서는 공유 창을 지원하지 않아 엑셀 파일로 저장했어요.');
-  }
-
-  function shareXlsx(rows, label) {
-    if (!rows.length) { toast('내보낼 기록이 없어요.', 'bad'); return; }
-    var file = buildXlsxFile(rows);
-    if (!file) { toast('엑셀 기능을 불러오지 못했어요. 화면을 새로 고쳐 주세요.', 'bad'); return; }
-    if (typeof navigator.share !== 'function' || !canShareFile(file)) {
-      fallbackDownloadXlsx(rows);
-      return;
-    }
-    navigator.share({ files: [file], title: file.name }).then(function () {
-      toast(label + ' 엑셀 파일을 공유 창으로 보냈어요');
-    }).catch(function (err) {
-      if (err && err.name === 'AbortError') return; /* 사용자가 공유 창을 닫음 */
-      fallbackDownloadXlsx(rows);
-    });
-  }
-
-  /* 기록 보기: 지금 보고 있는 연·월 */
-  $('#btnXlsx').addEventListener('click', function () {
-    var y = Number($('#selYear').value) || nowParts().y;
-    var m = Number($('#selMonth').value) || nowParts().m;
-    downloadXlsx(dayRows(y, m), y + '년 ' + m + '월');
-  });
-
-  /* 구성원 탭: 전체 기간 */
-  $('#btnXlsxAll').addEventListener('click', function () {
-    downloadXlsx(allDayRows(), '전체 기간');
-  });
-
-  /* 드라이브로 보내기: 기록 보기(선택한 연·월) / 구성원(전체 기간) */
-  $('#btnShare').addEventListener('click', function () {
-    var y = Number($('#selYear').value) || nowParts().y;
-    var m = Number($('#selMonth').value) || nowParts().m;
-    shareXlsx(dayRows(y, m), y + '년 ' + m + '월');
-  });
-
-  $('#btnShareAll').addEventListener('click', function () {
-    shareXlsx(allDayRows(), '전체 기간');
-  });
-
-  function download(filename, text, mime) {
-    var blob = new Blob([text], { type: (mime || 'text/plain') + ';charset=utf-8' });
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement('a');
-    a.href = url; a.download = filename;
-    document.body.appendChild(a); a.click();
-    setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 1500);
-  }
 
   /* ---------------------------------------------------------
      9. 구성원
@@ -1858,7 +1756,7 @@
   }
 
   /* ---------------------------------------------------------
-     10. 설정 · 백업
+     10. 설정
      --------------------------------------------------------- */
   function syncSettingsUI() {
     var th = Number(state.settings.threshold);
@@ -1895,71 +1793,15 @@
     }
   });
 
-  $('#btnBackup').addEventListener('click', function () {
-    var data = {
-      app: 'baeknyeon-checkin', version: 1, exportedAt: new Date().toISOString(),
-      members: state.members, records: state.records, settings: state.settings
-    };
-    var p = nowParts();
-    download('백년식당_출퇴근_백업_' + p.date + '.json', JSON.stringify(data), 'application/json');
-    toast('백업 파일을 내려받았어요. 잘 보관해 주세요.');
-  });
-
-  $('#btnRestore').addEventListener('click', function () { $('#fileRestore').click(); });
-  $('#fileRestore').addEventListener('change', function (e) {
-    var file = e.target.files && e.target.files[0];
-    e.target.value = '';
-    if (!file) return;
-    var reader = new FileReader();
-    reader.onload = function () {
-      try {
-        var data = JSON.parse(String(reader.result));
-        if (!data || !Array.isArray(data.members)) throw new Error('백업 파일 형식이 아니에요');
-        askConfirm('백업 복원', '지금 기기에 있는 구성원·기록을 백업 파일 내용으로 바꿉니다.\n(' +
-          '구성원 ' + data.members.length + '명 · 기록 ' + ((data.records || []).length) + '건)\n계속할까요?', function () {
-          applyRestore(data);
-        }, '복원');
-      } catch (err) {
-        toast('백업 파일을 읽지 못했어요: ' + (err.message || err), 'bad');
-      }
-    };
-    reader.readAsText(file);
-  });
-
   $('#btnClearRecords').addEventListener('click', function () {
     if (!state.records.length) { toast('지울 기록이 없어요.'); return; }
-    askConfirm('기록 전체 삭제', '출퇴근 기록 ' + state.records.length + '건을 모두 지웁니다.\n되돌릴 수 없으니 먼저 백업해 두세요. 계속할까요?', function () {
+    askConfirm('기록 전체 삭제', '출퇴근 기록 ' + state.records.length + '건을 모두 지웁니다.\n되돌릴 수 없습니다. 계속할까요?', function () {
       state.records = [];
       saveRecords(); renderToday(); renderRecords(); renderStorageInfo();
       if (shReady()) shQueue({ action: 'clearAll' });
       toast('출퇴근 기록을 모두 지웠어요');
     }, '모두 지우기');
   });
-
-  /* 공통 복원 처리 */
-  function applyRestore(data) {
-    state.members = (data.members || []).filter(function (m) { return m && m.name && Array.isArray(m.descriptor); });
-    state.records = (data.records || []).filter(function (r) { return r && r.name && r.date; });
-    if (data.settings) {
-      var rs = Object.assign({}, data.settings);
-      if (rs.thv == null) delete state.settings.thv;   // 예전 백업: 0.50은 옛 기본값으로 보고 새 기준 적용
-      state.settings = Object.assign(state.settings, rs);
-      migrateSettings();
-    }
-
-    // 새 기기(기본 비밀번호 상태)에서 복원할 때만 백업 시점 비밀번호를 가져옵니다.
-    if (data.lock && data.lock.h && lockCfg.isDefault) {
-      lockCfg = { h: data.lock.h, len: data.lock.len || 4, isDefault: !!data.lock.isDefault };
-      writeJSON(K.lock, lockCfg);
-      renderPinDots();
-      updatePinStatus();
-    }
-
-    saveMembers(); saveRecords(); saveSettings(); syncSettingsUI();
-    renderMembers(); renderToday(); renderRecords(); renderStorageInfo();
-    shSyncAllRows(allDayRows());
-    toast('백업을 복원했어요');
-  }
 
   /* ---------------------------------------------------------
      10. 텔레그램 실시간 알림
