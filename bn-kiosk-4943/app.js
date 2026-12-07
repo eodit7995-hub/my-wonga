@@ -16,7 +16,8 @@
     lock: 'bnck_lock_v1',
     auth: 'bnck_auth_v1',
     gas: 'bnck_gas_v1',
-    lastBackup: 'bnck_lastbackup_v1'
+    lastBackup: 'bnck_lastbackup_v1',
+    tg: 'bnck_telegram_v1'
   };
   var DOW = ['일', '월', '화', '수', '목', '금', '토'];
   var SCAN_MS = 220;          // 인식 주기
@@ -65,7 +66,8 @@
     missStreak: 0,         // 연속 미일치 프레임 수
     thMigratedFrom: null,  // 옛 기준(0.50)에서 자동 조정된 경우 안내용
     rview: 'person',
-    reg: { descriptor: null, thumb: null, name: '', busy: false, editing: null }
+    reg: { descriptor: null, thumb: null, name: '', busy: false, editing: null },
+    tg: loadTg()
   };
 
   function saveMembers() { writeJSON(K.members, state.members); }
@@ -590,6 +592,8 @@
         : member.name + '님 ' + lbl + '은 ' + rec.time + '에 이미 기록했어요');
     } else {
       playDing();
+      // 저장은 위에서 이미 끝났다 — 텔레그램은 기다리지 않고 뒤에서 보낸다
+      tgNotifyRecord(rec);
     }
     showResultBox({
       kind: res.dup ? 'info' : (type === 'in' ? 'ok' : 'out'),
@@ -1953,6 +1957,276 @@
   $('#btnGasRestore').addEventListener('click', gasRestore);
 
   /* ---------------------------------------------------------
+     10-2. 텔레그램 실시간 알림
+     - 기록은 addRecord()에서 이미 저장이 끝난 뒤, 전송만 던지고 기다리지 않는다.
+     - 문구: YYMMDD 출근 홍길동 09:00  (요청받은 형식 그대로)
+     - 설정은 기기 localStorage에만 둔다 → 매장·기기마다 독립
+     --------------------------------------------------------- */
+  var TG_API = 'https://api.telegram.org/bot';
+  var tgBusy = false;
+  var tgChats = [];
+
+  function loadTg() {
+    var s = readJSON(K.tg, null) || {};
+    return {
+      on: s.on === true,
+      token: typeof s.token === 'string' ? s.token : '',
+      chat: s.chat == null ? '' : String(s.chat),
+      lastAt: typeof s.lastAt === 'string' ? s.lastAt : '',
+      lastOk: s.lastOk === true
+    };
+  }
+  function saveTg() { writeJSON(K.tg, state.tg); }
+  function tgReady() { return !!(state.tg && state.tg.on && state.tg.token && state.tg.chat); }
+
+  /* 붙여넣은 값 정리: 주소·bot 접두어까지 붙여 넣어도 토큰만 남긴다 */
+  function tgNormToken(v) {
+    return String(v || '').trim()
+      .replace(/^https?:\/\/api\.telegram\.org\/bot/i, '')
+      .replace(/^bot(?=\d)/i, '')
+      .replace(/\/+$/, '')
+      .replace(/\s+/g, '');
+  }
+  function tgBadToken(t) { return !/^\d{6,}:[A-Za-z0-9_-]{20,}$/.test(t); }
+  function tgBadChat(c) { return !(/^-?\d{4,}$/.test(c) || /^@[A-Za-z0-9_]{4,}$/.test(c)); }
+
+  /* 2026-12-07 → 261207 */
+  function tgYmd(dateStr) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr || '');
+    if (m) return m[1].slice(2) + m[2] + m[3];
+    var p = nowParts();
+    return String(p.y).slice(2) + pad2(p.m) + pad2(p.d);
+  }
+  /* 알림 문구: 261207 출근 홍길동 09:00 */
+  function tgText(type, name, dateStr, timeStr) {
+    var lbl = type === 'in' ? '출근' : (type === 'out' ? '퇴근' : String(type == null ? '' : type));
+    return tgYmd(dateStr) + ' ' + lbl + ' ' + (name || '') + ' ' + (timeStr || '');
+  }
+
+  /* 텔레그램 오류를 사장님이 바로 알 수 있는 한국어로 */
+  function tgErrorText(j, status) {
+    var desc = (j && j.description) || '';
+    var code = (j && j.error_code) || status || 0;
+    if (code === 401 || code === 404 || /unauthorized/i.test(desc)) {
+      return '봇 토큰이 맞지 않는 것 같아요. BotFather가 준 토큰을 빠짐없이 붙여넣어 주세요.';
+    }
+    if (/chat not found/i.test(desc)) {
+      return '채팅 ID를 찾을 수 없어요. 알림 받을 텔레그램에서 봇에게 /start 를 보낸 뒤 [채팅 ID 자동 찾기]를 다시 눌러 주세요.';
+    }
+    if (/bot was blocked|bot was kicked|user is deactivated/i.test(desc)) {
+      return '봇이 차단되어 있어요. 텔레그램에서 봇 차단을 풀어 주세요.';
+    }
+    if (/chat_id/i.test(desc)) return '채팅 ID 형식이 맞지 않아요. 예: 123456789';
+    if (/too many requests|retry after/i.test(desc)) return '텔레그램이 잠시 제한했어요. 1~2분 뒤 다시 보내 주세요.';
+    return desc ? ('텔레그램이 거절했어요: ' + desc) : ('전송에 실패했어요 (' + code + ')');
+  }
+
+  /* 실제 전송 — 성공하면 resolve, 실패하면 한국어 메시지를 담은 Error */
+  async function tgPost(token, chat, text) {
+    var res, j = null;
+    try {
+      res = await fetch(TG_API + token + '/sendMessage', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: chat, text: text, disable_web_page_preview: true })
+      });
+    } catch (e) {
+      var ne = new Error('인터넷에 연결하지 못했어요. 태블릿의 Wi-Fi를 확인해 주세요.');
+      ne.network = true;
+      throw ne;
+    }
+    try { j = await res.json(); } catch (e) {}
+    if (!j || j.ok !== true) throw new Error(tgErrorText(j, res.status));
+    return j;
+  }
+
+  /* 출퇴근 저장 직후 호출 — 기다리지 않고 던지기만 한다(등록은 이미 저장됨) */
+  function tgNotifyRecord(rec) {
+    try {
+      if (!tgReady() || !rec || !rec.name) return;
+      var text = tgText(rec.type, rec.name, rec.date, rec.time);
+      tgPost(state.tg.token, state.tg.chat, text).then(function () {
+        state.tg.lastAt = tgYmd(rec.date) + ' ' + rec.time;
+        state.tg.lastOk = true;
+        saveTg();
+      }).catch(function (e) {
+        var p = nowParts();
+        state.tg.lastAt = String(p.y).slice(2) + pad2(p.m) + pad2(p.d) + ' ' + p.time;
+        state.tg.lastOk = false;
+        saveTg();
+        console.warn('[telegram]', (e && e.message) || e);
+      });
+    } catch (e) {
+      console.warn('[telegram]', e);
+    }
+  }
+
+  function tgMsg(text, kind) {
+    var el = $('#tgMsg');
+    if (!el) return;
+    el.textContent = text;
+    el.className = 'reg-msg' + (kind ? ' ' + kind : '');
+  }
+  function tgStatusText() {
+    var t = state.tg;
+    if (!t.on) {
+      return (t.token && t.chat)
+        ? '알림이 꺼져 있어요. 스위치를 켜면 출퇴근을 찍을 때마다 텔레그램으로 갑니다.'
+        : '아직 설정하지 않았어요. 토큰과 채팅 ID를 넣고 [저장]한 뒤 알림을 켜 주세요.';
+    }
+    if (!t.token || !t.chat) return '알림이 켜져 있지만 토큰·채팅 ID가 비어 있어 전송되지 않아요.';
+    var s = '알림 켜짐 · 출근·퇴근을 찍으면 바로 전송합니다.';
+    if (t.lastAt) s += ' (마지막 전송 ' + t.lastAt + (t.lastOk ? '' : ' 실패') + ')';
+    return s;
+  }
+
+  function tgRenderChats(list, selectedId) {
+    tgChats = list || [];
+    var box = $('#tgChatList');
+    if (!box) return;
+    if (!tgChats.length) { box.hidden = true; box.innerHTML = ''; return; }
+    box.innerHTML = tgChats.map(function (c) {
+      var sel = String(c.id) === String(selectedId) ? ' is-sel' : '';
+      return '<button class="tg-chat-btn' + sel + '" type="button" data-tgchat="' + esc(String(c.id)) + '">' +
+        '<span class="tg-cname">' + esc(c.title) + '</span>' +
+        '<span class="tg-cid">' + esc(String(c.id)) + '</span></button>';
+    }).join('');
+    box.hidden = false;
+  }
+
+  /* getUpdates 결과 → 채팅 목록(최근 순, 중복 제거) */
+  function tgCollectChats(updates) {
+    var byId = {};
+    (updates || []).forEach(function (u) {
+      var chat = (u.message && u.message.chat) || (u.edited_message && u.edited_message.chat) ||
+        (u.channel_post && u.channel_post.chat) || (u.my_chat_member && u.my_chat_member.chat) ||
+        (u.chat_member && u.chat_member.chat);
+      if (!chat || chat.id == null) return;
+      var id = String(chat.id);
+      var title = chat.title || [chat.first_name, chat.last_name].filter(Boolean).join(' ') ||
+        (chat.username ? '@' + chat.username : '') || ('채팅 ' + id);
+      var upd = Number(u.update_id) || 0;
+      if (byId[id] && byId[id].upd > upd) return;
+      byId[id] = { id: chat.id, title: title, type: chat.type || '', upd: upd };
+    });
+    return Object.keys(byId).map(function (k) { return byId[k]; })
+      .sort(function (a, b) { return b.upd - a.upd; });
+  }
+
+  /* 입력값 검증 — 문제가 있으면 { err } */
+  function tgReadInputs() {
+    var token = tgNormToken($('#tgToken').value);
+    var chat = String($('#tgChat').value || '').trim();
+    if (tgBadToken(token)) return { err: '봇 토큰이 비었거나 형식이 달라요. BotFather가 준 "숫자:영문" 토큰을 그대로 넣어 주세요.' };
+    if (tgBadChat(chat)) return { err: '채팅 ID는 숫자(예: 123456789) 또는 @채널아이디 로 넣어 주세요.' };
+    return { token: token, chat: chat };
+  }
+
+  function tgSetupUI() {
+    if (!$('#tgOn')) return;
+    $('#tgOn').checked = !!state.tg.on;
+    $('#tgToken').value = state.tg.token || '';
+    $('#tgChat').value = state.tg.chat || '';
+    tgMsg(tgStatusText());
+  }
+
+  $('#tgOn').addEventListener('change', function () {
+    state.tg.on = !!this.checked;
+    saveTg();
+    if (state.tg.on && (!state.tg.token || !state.tg.chat)) {
+      tgMsg('알림을 켰지만 토큰·채팅 ID가 비어 있어요. 두 칸을 채우고 [저장]해 주세요.', 'bad');
+    } else {
+      tgMsg(tgStatusText(), state.tg.on ? 'ok' : '');
+    }
+  });
+  $('#tgToken').addEventListener('blur', function () { this.value = tgNormToken(this.value); });
+
+  $('#tgChatList').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-tgchat]');
+    if (!b) return;
+    $('#tgChat').value = b.dataset.tgchat;
+    tgRenderChats(tgChats, b.dataset.tgchat);
+    tgMsg('채팅 ID를 넣었어요. [저장]을 누르면 이 기기에 저장됩니다.', 'ok');
+  });
+
+  $('#btnTgSave').addEventListener('click', function () {
+    var v = tgReadInputs();
+    if (v.err) { tgMsg(v.err, 'bad'); return; }
+    $('#tgToken').value = v.token;
+    state.tg.token = v.token;
+    state.tg.chat = v.chat;
+    saveTg();
+    tgMsg('저장했어요. [✈️ 테스트 보내기]로 실제 전송을 확인해 보세요. ' +
+      (state.tg.on ? '알림은 켜져 있습니다.' : '알림을 켜려면 위 스위치를 켜 주세요.'), 'ok');
+    toast('텔레그램 설정을 저장했어요');
+  });
+
+  $('#btnTgFind').addEventListener('click', async function () {
+    if (tgBusy) return;
+    var token = tgNormToken($('#tgToken').value);
+    if (!token) { tgMsg('봇 토큰을 먼저 넣어 주세요.', 'bad'); $('#tgToken').focus(); return; }
+    if (tgBadToken(token)) { tgMsg('봇 토큰 형식이 맞지 않아요. BotFather가 준 "숫자:영문" 토큰을 그대로 붙여넣어 주세요.', 'bad'); return; }
+    $('#tgToken').value = token;
+    tgBusy = true;
+    var btn = this, old = btn.textContent;
+    btn.disabled = true; btn.textContent = '🔎 찾는 중…';
+    tgMsg('텔레그램에 최근 대화를 물어보는 중이에요…');
+    try {
+      var res = await fetch(TG_API + token + '/getUpdates?limit=50&timeout=0');
+      var j = null;
+      try { j = await res.json(); } catch (e) {}
+      if (!j || j.ok !== true) throw new Error(tgErrorText(j, res.status));
+      var list = tgCollectChats(j.result);
+      if (!list.length) {
+        tgRenderChats([]);
+        tgMsg('아직 봇에게 온 메시지가 없어요. 알림 받을 텔레그램에서 봇을 열고 /start 를 보낸 뒤 다시 눌러 주세요.', 'bad');
+      } else {
+        var pick = list[0];
+        $('#tgChat').value = String(pick.id);
+        tgRenderChats(list, pick.id);
+        tgMsg('채팅 ' + list.length + '개를 찾았어요. 가장 최근 "' + pick.title + '"(ID ' + pick.id + ')를 넣었어요.' +
+          (list.length > 1 ? ' 다른 곳으로 받으려면 아래에서 고르세요.' : ''), 'ok');
+      }
+    } catch (err) {
+      console.error('[telegram]', err);
+      tgMsg('채팅 ID를 찾지 못했어요. ' + ((err && err.message) || err), 'bad');
+    } finally {
+      tgBusy = false; btn.disabled = false; btn.textContent = old;
+    }
+  });
+
+  $('#btnTgTest').addEventListener('click', async function () {
+    if (tgBusy) return;
+    var v = tgReadInputs();
+    if (v.err) { tgMsg(v.err, 'bad'); return; }
+    tgBusy = true;
+    var btn = this, old = btn.textContent;
+    btn.disabled = true; btn.textContent = '✈️ 보내는 중…';
+    var p = nowParts();
+    var text = tgText('테스트', '홍길동', p.date, p.time);
+    tgMsg('테스트 메시지를 보내는 중이에요…');
+    try {
+      await tgPost(v.token, v.chat, text);
+      $('#tgToken').value = v.token;
+      state.tg.token = v.token;
+      state.tg.chat = v.chat;
+      state.tg.lastAt = tgYmd(p.date) + ' ' + p.time;
+      state.tg.lastOk = true;
+      saveTg();
+      tgMsg('테스트 전송 성공! 텔레그램에 "' + text + '" 가 왔는지 확인해 주세요. 설정도 함께 저장했어요.', 'ok');
+      toast('텔레그램 테스트 메시지를 보냈어요');
+    } catch (err) {
+      console.error('[telegram]', err);
+      state.tg.lastOk = false;
+      saveTg();
+      tgMsg('테스트 전송 실패: ' + ((err && err.message) || err), 'bad');
+      toast('텔레그램 테스트 전송에 실패했어요', 'bad');
+    } finally {
+      tgBusy = false; btn.disabled = false; btn.textContent = old;
+    }
+  });
+
+  /* ---------------------------------------------------------
      11. 접근 잠금 (관리자 비밀번호)
      --------------------------------------------------------- */
   /* 초기 비밀번호 값은 이 줄에만 두고, 화면·문서·주석에는 숫자를 적지 않습니다. */
@@ -2236,6 +2510,7 @@
     renderMembers();
     renderStorageInfo();
     gasSetupUI();
+    tgSetupUI();
     fillSelects();
     renderRecords();
     keepAwake();
@@ -2263,6 +2538,10 @@
       dayRows: dayRows,
       buildCSV: buildCSV,
       makeThumb: makeThumb,
+      tgText: tgText,
+      tgPost: tgPost,
+      tgNotifyRecord: tgNotifyRecord,
+      tgStatusText: tgStatusText,
       addMemberFromImage: async function (img, name) {
         var faces = await detectFaces(img, 640, 0.5);
         if (!faces.length) return null;
