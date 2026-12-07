@@ -164,7 +164,6 @@ button { cursor: pointer; }
   transition: background .15s, color .15s;
 }
 .tab span { white-space: nowrap; }
-.tab-ico { font-size: 17px; flex: 0 0 auto; line-height: 1; }
 .tab.is-active {
   background: var(--brand);
   color: #fff;
@@ -909,8 +908,7 @@ table.tbl .t-none { color: #b6bfbb; }
 
   /* 탭: 3개 모두 한 줄 */
   .tabs { gap: 6px; padding: 4px; border-radius: 14px; }
-  .tab { padding: 9px 4px; font-size: 14.5px; gap: 5px; border-radius: 11px; }
-  .tab-ico { font-size: 15px; }
+  .tab { padding: 9px 4px; font-size: 14.5px; border-radius: 11px; }
 
   /* 키오스크: 카메라가 납작해지지 않도록 최소 높이 확보 + 필요하면 세로 스크롤 */
   .view.is-active { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
