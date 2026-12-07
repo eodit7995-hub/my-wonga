@@ -2459,11 +2459,7 @@
     }
   }
 
-  var SH_SHEET_URL = 'https://docs.google.com/spreadsheets/d/1COP7PjftVBMO8p9wRanbOL5MRljjJz4wT5UosuHWEUQ/edit';
-
   function shSetupUI() {
-    var open = $('#shOpen');
-    if (open) open.setAttribute('href', SH_SHEET_URL);
     shStatusRender();
   }
 
