@@ -186,7 +186,7 @@
     document.querySelectorAll('.view').forEach(function (v) {
       v.classList.toggle('is-active', v.id === 'view-' + name);
     });
-    if (name === 'records') renderRecords();
+    if (name === 'records') { renderRecords(); renderStorageInfo(); }
     if (name === 'members') { renderMembers(); renderStorageInfo(); }
     if (name === 'kiosk') { renderToday(); startCamera(); preLoopKick(); }
   }

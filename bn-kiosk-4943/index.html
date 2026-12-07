@@ -10,7 +10,7 @@
 <meta name="description" content="얼굴인식 출퇴근 키오스크">
 <title>출퇴근</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%230f6b57'/%3E%3Ccircle cx='32' cy='25' r='9' fill='%23fff'/%3E%3Cpath d='M15 55c0-9 7.6-16 17-16s17 7 17 16z' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=2026-12-07u">
+<link rel="stylesheet" href="styles.css?v=2026-12-07v">
 </head>
 <body>
 <div class="app">
@@ -146,6 +146,17 @@
         <div class="stat-row" id="statRow"></div>
 
         <div class="card" id="recordsBody"></div>
+
+        <div class="card danger-card" id="recordsDangerCard">
+          <div class="card-head">
+            <div>
+              <h2>출퇴근 기록 전체 삭제</h2>
+              <p class="card-sub" id="storageInfo">직원과 기록은 이 기기에만 저장됩니다.</p>
+            </div>
+          </div>
+          <button class="btn btn-danger-ghost btn-block" id="btnClearRecords" type="button">기록 모두 지우기</button>
+          <p class="setting-hint">지운 기록은 되돌릴 수 없어요. 구글 시트 연동을 켜 두었다면 시트의 기록도 함께 지워집니다.</p>
+        </div>
       </div>
     </section>
 
@@ -198,14 +209,6 @@
               <button class="btn btn-ghost" id="btnChangePin" type="button">비밀번호 변경</button>
               <button class="btn btn-ghost" id="btnLockNow" type="button">🔒 지금 잠그기</button>
             </div>
-          </div>
-
-          <div class="setting-row danger-row">
-            <div class="setting-label">
-              <strong>출퇴근 기록 전체 삭제</strong>
-              <span id="storageInfo">직원과 기록은 이 기기에만 저장됩니다.</span>
-            </div>
-            <button class="btn btn-danger-ghost" id="btnClearRecords" type="button">기록 모두 지우기</button>
           </div>
         </div>
 
@@ -489,6 +492,6 @@
 
 <script src="vendor/face-api.js"></script>
 <script src="vendor/xlsx.mini.min.js"></script>
-<script src="app.js?v=2026-12-07u"></script>
+<script src="app.js?v=2026-12-07v"></script>
 </body>
 </html>

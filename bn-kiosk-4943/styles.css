@@ -492,6 +492,7 @@ button { cursor: pointer; }
 .btn-danger { background: var(--bad); color: #fff; }
 .btn-danger-ghost { background: #fdecea; border-color: #f3c3be; color: var(--bad); }
 .btn-sm { padding: 8px 12px; font-size: 13px; }
+.btn-block { width: 100%; }
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 
 .input, .select {
@@ -668,6 +669,12 @@ table.tbl .t-none { color: #b6bfbb; }
 .switch input:checked + .slider { background: var(--brand); }
 .switch input:checked + .slider::before { transform: translateX(22px); }
 .danger-row { border-top: 1px solid var(--line); }
+
+/* 기록 탭 맨 아래 — 기록 전체 삭제(위험 구역) */
+.danger-card { background: #fffaf9; border: 1px solid #f3c9c4; }
+.danger-card .card-head { margin-bottom: 10px; }
+.danger-card .card-head h2 { font-size: 15.5px; color: var(--bad); }
+.danger-card .setting-hint { margin-top: 10px; }
 
 /* 접이식 도움말 상자 */
 .help-box { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
