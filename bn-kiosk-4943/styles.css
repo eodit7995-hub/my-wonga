@@ -961,6 +961,10 @@ table.tbl .t-none { color: #b6bfbb; }
 
 @media (max-width: 359px) {
   .clock-date { display: none; }
+  /* 아주 좁은 화면: 두 내보내기 버튼은 한 줄에 하나씩 */
+  .toolbar-row .export-btns { grid-template-columns: minmax(0, 1fr); }
+  .setting-row.setting-export .btn-row { flex-wrap: wrap; }
+  .setting-row.setting-export .btn-row .btn { flex: 1 1 100%; }
 }
 @media (max-height: 560px) {
   .today-card { padding: 8px 12px; }
