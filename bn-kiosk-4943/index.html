@@ -10,7 +10,7 @@
 <meta name="description" content="얼굴인식 출퇴근 키오스크">
 <title>출퇴근</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%230f6b57'/%3E%3Ccircle cx='32' cy='25' r='9' fill='%23fff'/%3E%3Cpath d='M15 55c0-9 7.6-16 17-16s17 7 17 16z' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=2026-12-07q">
+<link rel="stylesheet" href="styles.css?v=2026-12-07r">
 </head>
 <body>
 <div class="app">
@@ -159,13 +159,13 @@
         <div class="card">
           <div class="card-head">
             <div>
-              <h2>구성원 얼굴 등록</h2>
+              <h2>얼굴 등록</h2>
               <p class="card-sub">이름을 적고 얼굴을 촬영하면 출퇴근 인식 대상이 됩니다.</p>
             </div>
           </div>
           <div class="add-row">
             <input class="input" id="inpName" type="text" placeholder="이름 (예: 김철수)" autocomplete="off" maxlength="20" inputmode="text">
-            <button class="btn btn-brand" id="btnRegister" type="button">📷 얼굴 등록하기</button>
+            <button class="btn btn-brand" id="btnRegister" type="button">촬영</button>
           </div>
         </div>
 
@@ -351,7 +351,7 @@
     <div class="modal-foot">
       <button class="btn btn-ghost" id="regCancel" type="button">취소</button>
       <button class="btn btn-ghost" id="regRetake" type="button" hidden>다시 촬영</button>
-      <button class="btn btn-brand" id="regShoot" type="button">📷 촬영</button>
+      <button class="btn btn-brand" id="regShoot" type="button">촬영</button>
       <button class="btn btn-brand" id="regSave" type="button" hidden>등록하기</button>
     </div>
   </div>
@@ -492,6 +492,6 @@
 
 <script src="vendor/face-api.js"></script>
 <script src="vendor/xlsx.mini.min.js"></script>
-<script src="app.js?v=2026-12-07q"></script>
+<script src="app.js?v=2026-12-07r"></script>
 </body>
 </html>
