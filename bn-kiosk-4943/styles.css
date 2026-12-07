@@ -49,6 +49,9 @@ body {
   font-size: 16px;
   overflow: hidden;
   user-select: none;
+  /* 한국어는 어절 단위로 끊어야 읽기 좋다 — 단어 중간(드/립니다)에서 꺾이지 않게 */
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 button, input, select { font-family: inherit; color: inherit; }
 [hidden] { display: none !important; }
@@ -465,7 +468,12 @@ button { cursor: pointer; }
 }
 .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
 .card-head h2 { margin: 0; font-size: 17px; letter-spacing: -.2px; display: flex; align-items: center; gap: 8px; }
-.card-sub { margin: 4px 0 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
+.card-sub { margin: 4px 0 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+/* 카드 머리 아래 짧은 설명 목록 — 문장마다 한 줄씩 */
+.card-bullets { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
+.card-bullets li { position: relative; padding-left: 11px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+.card-bullets li::before { content: "•"; position: absolute; left: 0; top: 0; color: var(--brand); font-weight: 900; }
+.card-bullets b { color: var(--ink-2); font-weight: 800; }
 .count-pill {
   font-size: 12px; font-weight: 800; color: var(--brand);
   background: var(--brand-soft); border-radius: 999px; padding: 3px 9px;
@@ -649,9 +657,10 @@ table.tbl .t-none { color: #b6bfbb; }
 .setting-label { min-width: 0; }
 .setting-label strong { font-size: 14.5px; display: block; }
 .setting-label span { font-size: 12.5px; color: var(--muted); line-height: 1.45; display: block; margin-top: 2px; }
+.setting-label b { color: var(--ink-2); font-weight: 800; }
 .range { width: min(46vw, 260px); accent-color: var(--brand); height: 28px; }
 .setting-hint {
-  margin: 6px 0 0; font-size: 11.5px; line-height: 1.5; color: var(--muted);
+  margin: 6px 0 8px; font-size: 11.5px; line-height: 1.5; color: var(--muted);
   background: var(--surface-2); border-radius: 8px; padding: 7px 10px;
 }
 .setting-hint.th-note { color: #8a5a00; background: #fff6e2; margin-top: 8px; }
@@ -688,6 +697,7 @@ table.tbl .t-none { color: #b6bfbb; }
 .tg-field .input { font-size: 14px; font-weight: 600; letter-spacing: .2px; }
 .tg-hint { margin: 0 0 12px; }
 .tg-hint b { color: var(--ink-2); font-weight: 800; }
+.tg-hint-sub { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
 .tg-actions { justify-content: flex-start; margin-bottom: 8px; }
 .tg-chats { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; }
 .tg-chats[hidden] { display: none; }
@@ -860,7 +870,7 @@ table.tbl .t-none { color: #b6bfbb; }
 
 .confirm-modal { width: min(420px, 92vw); padding: 22px 22px 0; }
 .confirm-modal h3 { margin: 0 0 8px; font-size: 18px; }
-.confirm-modal p { margin: 0; font-size: 14px; color: var(--ink-2); line-height: 1.55; }
+.confirm-modal p { margin: 0; font-size: 14px; color: var(--ink-2); line-height: 1.55; white-space: pre-line; }
 
 /* ---------------- 토스트 ---------------- */
 .toast-wrap {
@@ -929,6 +939,11 @@ table.tbl .t-none { color: #b6bfbb; }
 
   .stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .reg-modal .modal-body { grid-template-columns: 1fr; }
+
+  /* 민감도 조절: 좁은 화면에서는 설명이 한 줄로 펴지고 슬라이더가 아래로 내려간다 */
+  .th-row { flex-wrap: wrap; gap: 8px 18px; }
+  .th-row .setting-label { flex: 1 1 100%; }
+  .th-row .range { width: 100%; }
   .toolbar-row { gap: 8px; }
 
   /* 텔레그램 설정: 폰에서는 버튼을 한 줄 가득, 손가락으로 누르기 쉽게 */

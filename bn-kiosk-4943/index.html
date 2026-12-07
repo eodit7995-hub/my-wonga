@@ -10,7 +10,7 @@
 <meta name="description" content="얼굴인식 출퇴근 키오스크">
 <title>출퇴근</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%230f6b57'/%3E%3Ccircle cx='32' cy='25' r='9' fill='%23fff'/%3E%3Cpath d='M15 55c0-9 7.6-16 17-16s17 7 17 16z' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=2026-12-07y">
+<link rel="stylesheet" href="styles.css?v=2026-12-07z">
 </head>
 <body>
 <div class="app">
@@ -110,7 +110,7 @@
           </div>
           <div class="today-strip" id="todayStrip"><span class="empty-mini">아직 오늘 기록이 없어요</span></div>
           <div class="setup-banner" id="setupBanner" hidden>
-            <span>아직 등록된 직원이 없어요. 이름과 얼굴을 먼저 등록해 주세요.</span>
+            <span>아직 등록된 직원이 없어요.<br>이름과 얼굴을 먼저 등록해 주세요.</span>
             <button class="btn btn-brand btn-sm" id="btnGoMembers" type="button">직원 등록</button>
           </div>
         </div>
@@ -168,7 +168,7 @@
           <div class="card-head">
             <div>
               <h2>얼굴 등록</h2>
-              <p class="card-sub">이름을 적고 얼굴을 촬영하면 출퇴근 인식 대상이 됩니다.</p>
+              <p class="card-sub">이름을 적고 얼굴을 촬영하면 출퇴근 인식 대상이 돼요.</p>
             </div>
           </div>
           <div class="add-row">
@@ -181,7 +181,7 @@
           <div class="card-head">
             <div>
               <h2>등록된 직원 <span class="count-pill" id="memberCount">0명</span></h2>
-              <p class="card-sub">얼굴을 다시 찍으면 같은 이름의 직원이 새 얼굴로 바뀝니다.</p>
+              <p class="card-sub">얼굴을 다시 찍으면 같은 이름의 직원이 새 얼굴로 바뀌어요.</p>
             </div>
           </div>
           <div class="member-grid" id="memberGrid"></div>
@@ -190,14 +190,14 @@
         <div class="card">
           <div class="card-head"><div><h2>설정</h2><p class="card-sub">인식이 너무 엄격하거나 헷갈릴 때 조절하세요.</p></div></div>
 
-          <div class="setting-row">
+          <div class="setting-row th-row">
             <div class="setting-label">
               <strong>인식 민감도</strong>
-              <span>현재 <b id="thVal">0.40</b> · 낮을수록 엄격(다른 사람 차단, 추천 0.36~0.42) · 높을수록 관대</span>
+              <span>현재 <b id="thVal">0.40</b> · 낮을수록 엄격 · 높을수록 관대 (추천 0.36~0.42)</span>
             </div>
             <input class="range" id="thRange" type="range" min="0.25" max="0.60" step="0.01" value="0.40">
           </div>
-          <p class="setting-hint">카메라 위 작은 숫자(오차)가 지금 얼굴과 등록된 얼굴의 차이입니다. 내 얼굴이 0.3대인데 다른 사람이 인식되면 0.02씩 낮춰 보세요.</p>
+          <p class="setting-hint">카메라 위 숫자는 지금 얼굴과 등록된 얼굴의 오차예요.<br>내 얼굴이 0.3대인데 다른 사람이 인식되면 0.02씩 낮춰 보세요.</p>
           <p class="setting-hint th-note" id="thNote" hidden></p>
 
           <div class="setting-row">
@@ -215,15 +215,17 @@
           <div class="card-head">
             <div>
               <h2>📨 텔레그램 실시간 알림</h2>
-              <p class="card-sub">직원이 출근·퇴근을 찍으면 사장님 텔레그램으로 바로 알려 드립니다.</p>
-              <p class="card-sub" id="tgRemoteHint">텔레그램 봇에 '기록' 또는 '엑셀'을 보내면 이번 달 누적 요약과 엑셀 파일을 바로 받을 수 있어요. (매장 기기 화면이 켜져 있을 때 응답)</p>
+              <ul class="card-bullets">
+                <li>출퇴근이 찍히면 텔레그램으로 바로 알려드려요.</li>
+                <li>봇에 <b>기록</b>이나 <b>엑셀</b>을 보내면 이번 달 내역을 받아요. (화면이 켜져 있어야 응답해요)</li>
+              </ul>
             </div>
           </div>
 
           <div class="setting-row tg-toggle-row">
             <div class="setting-label">
               <strong>알림 켜기</strong>
-              <span>켜 두면 출퇴근 기록이 저장되는 즉시 텔레그램으로 보냅니다. 기록 저장은 알림과 상관없이 항상 먼저 끝납니다.</span>
+              <span>출퇴근을 저장하면 바로 텔레그램으로 보내요.</span>
             </div>
             <label class="switch">
               <input type="checkbox" id="tgOn" role="switch" aria-label="텔레그램 알림 켜기">
@@ -235,7 +237,7 @@
             <span>봇 토큰 (Bot Token)</span>
             <input class="input" id="tgToken" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="8123456789:AAHxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx">
           </label>
-          <p class="setting-hint tg-hint">텔레그램 <b>@BotFather</b> 에서 <b>/newbot</b> 으로 봇을 만들면 주는 긴 토큰을 그대로 붙여넣으세요. 이 기기에만 저장됩니다.</p>
+          <p class="setting-hint tg-hint"><b>@BotFather</b> → <b>/newbot</b> 으로 받은 토큰을 붙여넣으세요.<span class="tg-hint-sub">이 기기에만 저장돼요.</span></p>
 
           <label class="field tg-field">
             <span>채팅 ID (Chat ID)</span>
@@ -251,18 +253,18 @@
             <button class="btn btn-ghost" id="btnTgSave" type="button">저장</button>
             <button class="btn btn-brand" id="btnTgTest" type="button">✈️ 테스트 보내기</button>
           </div>
-          <p class="reg-msg" id="tgMsg">아직 설정하지 않았어요.</p>
+          <p class="reg-msg" id="tgMsg">아직 설정 전이에요.</p>
 
           <details class="help-box">
             <summary>처음 한 번만: 봇 만들고 채팅 ID 찾기</summary>
             <ol>
-              <li>텔레그램에서 <b>@BotFather</b> → <b>/newbot</b> → 이름·아이디를 정하면 <b>봇 토큰</b>(숫자:영문)을 줍니다.</li>
-              <li>알림 받을 텔레그램에서 그 봇을 열고 <b>/start</b> 를 보냅니다. (직원 알림방으로 받으려면 방에 봇을 초대)</li>
-              <li>위 칸에 <b>봇 토큰</b>을 붙여넣고 <b>[🔎 채팅 ID 자동 찾기]</b> → 가장 최근 대화의 ID가 채워집니다.</li>
-              <li><b>[저장]</b> → <b>[✈️ 테스트 보내기]</b> 로 텔레그램에 메시지가 오는지 확인 → <b>알림 켜기</b> 스위치를 켭니다.</li>
+              <li>텔레그램 <b>@BotFather</b> → <b>/newbot</b> → 이름·아이디를 정하면 <b>봇 토큰</b>(숫자:영문)을 줘요.</li>
+              <li>알림 받을 텔레그램에서 그 봇을 열고 <b>/start</b> 를 보내요.<br>직원 알림방으로 받으려면 방에 봇을 초대해요.</li>
+              <li>위 칸에 <b>봇 토큰</b>을 붙여넣고 <b>[🔎 채팅 ID 자동 찾기]</b>를 누르면 가장 최근 대화의 ID가 채워져요.</li>
+              <li><b>[저장]</b> → <b>[✈️ 테스트 보내기]</b>로 메시지가 오는지 확인한 뒤 <b>알림 켜기</b> 스위치를 켜요.</li>
             </ol>
-            <p class="help-note">※ 알림 문구는 <b>YYMMDD 출근 홍길동 09:00</b> 형식입니다. 설정은 이 기기에만 저장되어, 링크를 지인에게 공유해도 매장마다 따로 쓰입니다.</p>
-            <p class="help-note">※ 봇에게 보낼 수 있는 명령 — <b>기록</b> · <b>엑셀</b> · <b>이번달</b>(이번 달) / <b>전체</b>(전체 기간) / <b>11월</b> · <b>2611</b> · <b>2026-11</b>(그 달) / <b>도움</b>. 결과는 설정한 채팅 ID로만 가고, 매장 기기 화면이 켜져 있는 동안 15초마다 확인합니다.</p>
+            <p class="help-note">※ 알림 문구는 <b>YYMMDD 출근 홍길동 09:00</b> 형식이에요.<br>설정은 이 기기에만 저장되어, 링크를 공유해도 매장마다 따로 써요.</p>
+            <p class="help-note">※ 봇에게 보낼 수 있는 명령<br><b>기록</b>·<b>엑셀</b>·<b>이번달</b> — 이번 달 내역과 엑셀<br><b>전체</b> — 전체 기간 / <b>11월</b>·<b>2611</b>·<b>2026-11</b> — 그 달 / <b>도움</b> — 안내<br>결과는 설정한 채팅 ID로만 가요. 매장 기기 화면이 켜져 있는 동안 15초마다 확인해요.</p>
           </details>
         </div>
 
@@ -436,7 +438,7 @@
       <button class="icon-btn" id="addClose" type="button" aria-label="닫기">✕</button>
     </div>
     <div class="modal-body">
-      <p class="edit-desc">빠뜨린 출퇴근을 관리자가 직접 넣습니다. 같은 날 같은 구분 기록이 있으면 그 시각으로 바뀝니다.</p>
+      <p class="edit-desc">빠뜨린 출퇴근을 관리자가 직접 넣어요. 같은 날 같은 구분은 새 시각으로 바뀌어요.</p>
       <div class="edit-fields">
         <label class="field"><span>직원</span>
           <select class="select" id="addMember"></select></label>
@@ -453,7 +455,7 @@
             <button class="btn btn-ghost btn-sm" type="button" data-addclear="addOut">비우기</button>
           </div></div>
       </div>
-      <p class="reg-msg" id="addMsg">출근·퇴근 중 하나만 넣어도 됩니다.</p>
+      <p class="reg-msg" id="addMsg">출근·퇴근 중 하나만 넣어도 돼요.</p>
     </div>
     <div class="modal-foot">
       <button class="btn btn-ghost" id="addCancel" type="button">취소</button>
@@ -464,6 +466,6 @@
 
 <script src="vendor/face-api.js"></script>
 <script src="vendor/xlsx.mini.min.js"></script>
-<script src="app.js?v=2026-12-07y"></script>
+<script src="app.js?v=2026-12-07z"></script>
 </body>
 </html>

@@ -199,7 +199,7 @@
     }
     askPin({
       title: '설정 잠금',
-      msg: '직원 등록과 설정은 관리자만 바꿀 수 있어요. 접근 비밀번호를 입력하세요.',
+      msg: '직원 등록과 설정은 관리자만 바꿀 수 있어요.\n접근 비밀번호를 입력하세요.',
       yesLabel: '열기',
       brand: true
     }, function () {
@@ -217,7 +217,7 @@
     }
     askPin({
       title: '기록 잠금',
-      msg: '출퇴근 기록은 관리자만 볼 수 있어요. 접근 비밀번호를 입력하세요.',
+      msg: '출퇴근 기록은 관리자만 볼 수 있어요.\n접근 비밀번호를 입력하세요.',
       yesLabel: '열기',
       brand: true
     }, function () {
@@ -389,7 +389,7 @@
       console.warn('[camera]', err);
       var n = err && err.name;
       if (n === 'NotAllowedError' || n === 'SecurityError') {
-        showCamProblem('카메라 권한이 꺼져 있어요', '주소창 오른쪽 ⋮ → 설정 → 카메라 → 허용으로 바꾼 뒤 [카메라 다시 켜고] 눌러 주세요.');
+        showCamProblem('카메라 권한이 꺼져 있어요', '주소창 오른쪽 ⋮ → 설정 → 카메라 → 허용으로 바꾼 뒤 [카메라 다시 켜기]를 눌러 주세요.');
       } else if (n === 'NotFoundError' || n === 'OverconstrainedError') {
         showCamProblem('카메라를 찾지 못했어요', '이 기기에 전면 카메라가 있는지 확인해 주세요.');
       } else if (n === 'NotReadableError') {
@@ -1311,7 +1311,7 @@
     $('#addIn').value = '';
     $('#addOut').value = '';
     var msg = $('#addMsg');
-    msg.textContent = '출근·퇴근 중 하나만 넣어도 됩니다. 같은 날 같은 구분 기록이 있으면 그 시각으로 바뀩니다.';
+    msg.textContent = '출근·퇴근 중 하나만 넣어도 돼요. 같은 날 같은 구분은 새 시각으로 바뀌어요.';
     msg.className = 'reg-msg';
     $('#addOverlay').hidden = false;
     stopPreLoop();
@@ -1422,7 +1422,7 @@
       var inp = $('#' + b.getAttribute('data-addclear'));
       if (inp) { inp.value = ''; inp.focus(); }
       var msg = $('#addMsg');
-      msg.textContent = '출근·퇴근 중 하나만 넣어도 됩니다.';
+      msg.textContent = '출근·퇴근 중 하나만 넣어도 돼요. 같은 날 같은 구분은 새 시각으로 바뀌어요.';
       msg.className = 'reg-msg';
       return;
     }
@@ -1499,7 +1499,7 @@
     $('#memberCount').textContent = state.members.length + '명';
     var grid = $('#memberGrid');
     if (!state.members.length) {
-      grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1"><div class="ico">🙂</div><p>등록된 직원이 없어요. 위에서 이름과 얼굴을 등록해 주세요.</p></div>';
+      grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1"><div class="ico">🙂</div><p>아직 등록된 직원이 없어요.<br>위에서 이름과 얼굴을 등록해 주세요.</p></div>';
       return;
     }
     grid.innerHTML = state.members.slice().sort(function (a, b) {
@@ -1527,7 +1527,7 @@
     if (btn.dataset.act === 'retake') {
       regOpen(m);
     } else if (btn.dataset.act === 'del') {
-      askConfirm('직원 삭제', m.name + '님을 목록에서 삭제할까요?\n지금까지의 출퇴근 기록은 그대로 남습니다.', function () {
+      askConfirm('직원 삭제', m.name + '님을 목록에서 삭제할까요?\n지금까지의 출퇴근 기록은 그대로 남아요.', function () {
         state.members = state.members.filter(function (x) { return x.id !== m.id; });
         saveMembers(); renderMembers(); renderToday(); renderStorageInfo();
         toast(m.name + '님을 삭제했어요');
@@ -1799,7 +1799,7 @@
 
   $('#btnClearRecords').addEventListener('click', function () {
     if (!state.records.length) { toast('지울 기록이 없어요.'); return; }
-    askConfirm('기록 전체 삭제', '출퇴근 기록 ' + state.records.length + '건을 모두 지웁니다.\n되돌릴 수 없습니다. 계속할까요?', function () {
+    askConfirm('기록 전체 삭제', '출퇴근 기록 ' + state.records.length + '건을 모두 지워요.\n되돌릴 수 없어요. 계속할까요?', function () {
       state.records = [];
       saveRecords(); renderToday(); renderRecords(); renderStorageInfo();
       toast('출퇴근 기록을 모두 지웠어요');
@@ -1921,11 +1921,11 @@
     var t = state.tg;
     if (!t.on) {
       return (t.token && t.chat)
-        ? '알림이 꺼져 있어요. 스위치를 켜면 출퇴근을 찍을 때마다 텔레그램으로 갑니다.'
-        : '아직 설정하지 않았어요. 토큰과 채팅 ID를 넣고 [저장]한 뒤 알림을 켜 주세요.';
+        ? '알림이 꺼져 있어요. 스위치를 켜면 출퇴근을 찍을 때마다 텔레그램으로 보내요.'
+        : '아직 설정 전이에요. 토큰과 채팅 ID를 넣고 [저장]한 뒤 알림을 켜 주세요.';
     }
     if (!t.token || !t.chat) return '알림이 켜져 있지만 토큰·채팅 ID가 비어 있어 전송되지 않아요.';
-    var s = '알림 켜짐 · 출근·퇴근을 찍으면 바로 전송합니다.';
+    var s = '알림 켜짐 · 출퇴근을 찍으면 바로 보내요.';
     if (t.lastAt) s += ' (마지막 전송 ' + t.lastAt + (t.lastOk ? '' : ' 실패') + ')';
     return s;
   }
@@ -1968,7 +1968,7 @@
     var token = tgNormToken($('#tgToken').value);
     var chat = String($('#tgChat').value || '').trim();
     if (tgBadToken(token)) return { err: '봇 토큰이 비었거나 형식이 달라요. BotFather가 준 "숫자:영문" 토큰을 그대로 넣어 주세요.' };
-    if (tgBadChat(chat)) return { err: '채팅 ID는 숫자(예: 123456789) 또는 @채널아이디 로 넣어 주세요.' };
+    if (tgBadChat(chat)) return { err: '채팅 ID는 숫자(예: 123456789) 또는 @채널아이디로 넣어 주세요.' };
     return { token: token, chat: chat };
   }
 
@@ -2347,7 +2347,7 @@
     var el = $('#pinStatus');
     if (!el) return;
     el.innerHTML = lockCfg.isDefault
-      ? '기본 비밀번호 사용 중 · 보안을 위해 꼭 변경해 주세요'
+      ? '기본 비밀번호 사용 중 · 바꿔 주세요'
       : '설정한 비밀번호 사용 중 (' + lockCfg.len + '자리)';
   }
 
