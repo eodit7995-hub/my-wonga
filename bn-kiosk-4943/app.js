@@ -931,8 +931,21 @@
     selM.value = keepM;
   }
 
+  /* 보기 방식은 'person'(직원별) · 'day'(일자별) 두 가지만 쓴다.
+     그 밖의 값(옛 'all' 등)이 남아 있으면 안전하게 직원별로 돌린다. */
+  function normRview(v) {
+    return v === 'day' ? 'day' : 'person';
+  }
+  function syncRviewButtons() {
+    document.querySelectorAll('.seg-btn').forEach(function (b) {
+      b.classList.toggle('is-active', normRview(b.dataset.rview) === state.rview);
+    });
+  }
+
   function renderRecords() {
     fillSelects();
+    state.rview = normRview(state.rview);
+    syncRviewButtons();
     var y = Number($('#selYear').value) || nowParts().y;
     var m = Number($('#selMonth').value) || nowParts().m;
     var rows = dayRows(y, m);
@@ -961,19 +974,7 @@
       return;
     }
 
-    if (state.rview === 'all') {
-      body.innerHTML = '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>일자</th><th>요일</th><th>이름</th><th>구분</th><th>시각</th><th></th></tr></thead><tbody>' +
-        monthRecords(y, m).map(function (r) {
-          var desc = r.name + ' · ' + r.m + '월 ' + r.d + '일 ' + (r.type === 'in' ? '출근' : '퇴근') + ' ' + r.time;
-          return '<tr><td class="num">' + pad2(r.m) + '/' + pad2(r.d) + '</td>' +
-            '<td>' + DOW[r.dow] + '</td>' +
-            '<td>' + esc(r.name) + '</td>' +
-            '<td class="' + (r.type === 'in' ? 't-in' : 't-out') + '">' + (r.type === 'in' ? '출근' : '퇴근') + '</td>' +
-            '<td class="num">' + r.time + '</td>' +
-            actCell({ ids: [r.id], desc: desc, recId: r.id }) + '</tr>';
-        }).join('') +
-        '</tbody></table></div>';
-    } else if (state.rview === 'day') {
+    if (state.rview === 'day') {
       var byDate = {};
       rows.forEach(function (r) { (byDate[r.date] = byDate[r.date] || []).push(r); });
       body.innerHTML = Object.keys(byDate).map(function (date) {
@@ -1130,7 +1131,7 @@
     showEditModal();
   }
 
-  /* 건별 전체: 그 건의 구분(출근/퇴근)과 시각 */
+  /* 기록 한 건 단위 수정 (호환용 — 화면의 보기는 직원별·일자별 두 가지) */
   function openEditRecord(id) {
     var rec = findRec(id);
     if (!rec) { toast('수정할 기록을 찾지 못했어요', 'bad'); return; }
@@ -1465,7 +1466,7 @@
     b.addEventListener('click', function () {
       document.querySelectorAll('.seg-btn').forEach(function (x) { x.classList.remove('is-active'); });
       b.classList.add('is-active');
-      state.rview = b.dataset.rview;
+      state.rview = normRview(b.dataset.rview);
       renderRecords();
     });
   });
