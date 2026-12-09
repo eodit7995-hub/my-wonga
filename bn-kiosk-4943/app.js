@@ -1,6 +1,7 @@
 /* =========================================================
    백년식당 출퇴근 키오스크
-   - 얼굴 등록(특징점 저장) / 출근·퇴근 인식 / 월별 조회·엑셀(.xlsx)
+   - 직원별 QR 발급 / QR 인식 출근·퇴근 / 월별 조회·엑셀(.xlsx)
+   - 출퇴근이 찍히는 순간의 카메라 사진을 텔레그램 알림에 함께 보낸다
    - 데이터: 브라우저 localStorage (기기 안에만 저장)
    ========================================================= */
 (function () {
@@ -18,17 +19,10 @@
     tg: 'bnck_telegram_v1'
   };
   var DOW = ['일', '월', '화', '수', '목', '금', '토'];
-  var SCAN_MS = 220;          // 인식 주기
-  var SCAN_TIMEOUT = 22000;   // 인식 제한 시간
-
-  /* 인식 정밀도·엄격도 기준 (오인식 차단) */
-  var TH_DEFAULT = 0.40;        // 기본 임계값 — 유클리드 거리, 낮을수록 엄격
-  var TH_MIN = 0.25;            // 민감도 조절 최소(가장 엄격)
-  var TH_MAX = 0.60;            // 민감도 조절 최대(가장 관대)
-  var TH_VER = 2;               // 설정 마이그레이션 버전(옛 기본값 0.50 → 0.40)
-  var PRE_INPUT_SIZE = 416;     // 사전 인식 검출 해상도(예전 320)
-  var PRE_CONFIRM_FRAMES = 2;   // 연속 N프레임 같은 사람일 때만 확정
-  var MISS_CLEAR_FRAMES = 2;    // 등록 안 된 얼굴로 바뀌면 N프레임 뒤 배지 해제
+  var SCAN_MS = 110;          // QR 한 번 읽는 주기
+  var SCAN_TIMEOUT = 25000;   // QR 인식 제한 시간
+  var QR_PREFIX = 'BNK1:';    // 직원 QR 내용 앞자리 (다른 QR·바코드와 구분)
+  var SNAP_MAX = 640;         // 텔레그램으로 보내는 사진의 긴 변 최대(px)
 
   function readJSON(key, fb) {
     try { var v = localStorage.getItem(key); return v ? JSON.parse(v) : fb; } catch (e) { return fb; }
@@ -42,57 +36,58 @@
     }
   }
 
-  var savedSettings = Object.assign({ threshold: TH_DEFAULT, sound: true, inputSize: 416, thv: 0 }, readJSON(K.settings, {}) || {});
+  var savedSettings = Object.assign({ sound: true }, readJSON(K.settings, {}) || {});
+
+  /* 직원 QR 번호 — 헷갈리는 글자(0·O·1·I)를 뺀 32자 무작위 10자리 */
+  var QR_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  function newQrCode() {
+    var out = '', buf = null, i, n;
+    try {
+      buf = new Uint8Array(10);
+      (window.crypto || window.msCrypto).getRandomValues(buf);
+    } catch (e) { buf = null; }
+    for (i = 0; i < 10; i++) {
+      n = buf ? (buf[i] % QR_ALPHABET.length) : Math.floor(Math.random() * QR_ALPHABET.length);
+      out += QR_ALPHABET.charAt(n);
+    }
+    return out;
+  }
+
+  /* 저장된 직원 불러오기.
+     - QR이 없는 옛 데이터(얼굴 등록 시절)에는 QR 번호를 새로 붙여 준다.
+     - id·이름·기록은 그대로 두어 예전 직원과 기록이 깨지지 않게 한다. */
+  function loadMembers() {
+    var list = readJSON(K.members, []) || [];
+    var seen = {}, changed = false;
+    list = list.filter(function (m) { return m && m.name; });
+    list.forEach(function (m) {
+      if (!m.id) { m.id = uid(); changed = true; }
+      var q = String(m.qr == null ? '' : m.qr).trim().toUpperCase();
+      if (!q || seen[q]) { q = newQrCode(); changed = true; }
+      if (m.qr !== q) { m.qr = q; changed = true; }
+      seen[q] = true;
+    });
+    if (changed) writeJSON(K.members, list);
+    return list;
+  }
 
   var state = {
-    members: (readJSON(K.members, []) || []).filter(function (m) {
-      return m && m.name && Array.isArray(m.descriptor) && m.descriptor.length === 128;
-    }),
+    members: loadMembers(),
     records: (readJSON(K.records, []) || []).filter(function (r) {
       return r && r.name && r.date && (r.type === 'in' || r.type === 'out');
     }),
     settings: savedSettings,
-    modelReady: false,
-    modelLoading: false,
     cameraReady: false,
     stream: null,
     mode: 'idle',
     scanType: null,
     scanToken: 0,
-    recognized: null,
-    streak: null,          // 사전 인식 연속 일치 추적 { id, n }
-    missStreak: 0,         // 연속 미일치 프레임 수
-    thMigratedFrom: null,  // 옛 기준(0.50)에서 자동 조정된 경우 안내용
     rview: 'person',
-    reg: { descriptor: null, thumb: null, name: '', busy: false, editing: null },
     tg: loadTg()
   };
 
   function saveMembers() { writeJSON(K.members, state.members); }
   function saveRecords() { writeJSON(K.records, state.records); }
-  function saveSettings() { writeJSON(K.settings, state.settings); }
-
-  /* 옛 기기(localStorage)의 기본값 0.50 → 새 기준 0.40 자동 적용 + 범위 보정 */
-  function migrateSettings() {
-    var s = state.settings;
-    var ver = Number(s.thv) || 1;
-    var legacyDefault = Math.abs(Number(s.threshold) - 0.5) < 1e-9;
-    var changed = false;
-    if (ver < TH_VER && legacyDefault) {
-      s.threshold = TH_DEFAULT;
-      state.thMigratedFrom = 0.5;
-      changed = true;
-    }
-    s.thv = TH_VER;
-    // 효과음은 항상 켜짐으로 고정 (옛 버전에서 꺼 둔 값도 저장소에서 true로 교정)
-    if (s.sound !== true) { s.sound = true; changed = true; }
-    var th = Number(s.threshold);
-    if (!isFinite(th)) th = TH_DEFAULT;
-    th = Math.round(Math.min(TH_MAX, Math.max(TH_MIN, th)) * 100) / 100;
-    if (th !== Number(s.threshold)) changed = true;
-    s.threshold = th;
-    if (changed) saveSettings();
-  }
 
   /* ---------------------------------------------------------
      1. 잡동사니
@@ -115,7 +110,6 @@
       time: pad2(d.getHours()) + ':' + pad2(d.getMinutes())
     };
   }
-  function area(b) { return b ? b.width * b.height : 0; }
   function fmtMinutes(min) {
     if (min == null) return null;
     var h = Math.floor(min / 60), m = min % 60;
@@ -176,7 +170,6 @@
     if (state.mode === 'scan') stopScan(true);
     if (name !== 'members') membersUnlocked = false;   // 설정 탭을 나가면 다시 잠금
     if (name !== 'records') recordsUnlocked = false;   // 기록 탭을 나가면 다시 잠금
-    if (name !== 'kiosk') { stopPreLoop(); }
     document.querySelectorAll('.tab').forEach(function (t) {
       var on = t.dataset.view === name;
       t.classList.toggle('is-active', on);
@@ -187,7 +180,7 @@
     });
     if (name === 'records') { renderRecords(); renderStorageInfo(); }
     if (name === 'members') { renderMembers(); renderStorageInfo(); }
-    if (name === 'kiosk') { renderToday(); startCamera(); preLoopKick(); }
+    if (name === 'kiosk') { renderToday(); startCamera(); }
   }
   /* 설정 탭은 관리자 비밀번호를 통과해야 열린다(직원 등록·설정 변경 보호) */
   var membersUnlocked = false;
@@ -236,104 +229,80 @@
   $('#btnGoMembers').addEventListener('click', openMembersTab);
 
   /* ---------------------------------------------------------
-     3. AI 모델
+     3. QR 준비 — 직원 QR 만들기 / 카메라로 읽기
+     - 얼굴인식 AI(수백 MB·느린 추론) 대신 순수 JS인 jsQR로 읽는다.
+       BarcodeDetector는 아이폰 사파리에 없으므로 쓰지 않는다.
+     - QR 내용: BNK1:<직원 QR 번호 10자리>
      --------------------------------------------------------- */
   function setChip(kind, text) {
     var chip = $('#modelChip');
+    if (!chip) return;
     chip.className = 'status-chip' + (kind ? ' is-' + kind : '');
     $('#modelChipTxt').textContent = text;
   }
+  function qrEngineReady() { return !!(window.jsQR && window.qrcode); }
+  function setQrChip() {
+    if (qrEngineReady()) setChip('ready', 'QR 인식 준비');
+    else setChip('error', 'QR 프로그램 없음 · 눌러서 다시');
+  }
   $('#modelChip').addEventListener('click', function () {
-    if ($('#modelChip').classList.contains('is-error')) initModels();
+    if (!qrEngineReady()) { location.reload(); return; }
+    setQrChip();
+    startCamera();
   });
 
-  async function initModels() {
-    if (state.modelLoading || state.modelReady) return;
-    state.modelLoading = true;
-    setChip('loading', 'AI 모델 준비 중…');
+  function qrTextOf(member) { return QR_PREFIX + String((member && member.qr) || ''); }
+
+  /* 카메라에 비춘 내용 → 직원 | { unknown:true } | null(직원 QR이 아님) */
+  function lookupQr(raw) {
+    var up = String(raw == null ? '' : raw).trim().toUpperCase();
+    if (up.indexOf(QR_PREFIX) !== 0) return null;
+    var code = up.slice(QR_PREFIX.length).replace(/[^A-Z0-9]/g, '');
+    if (!code) return null;
+    for (var i = 0; i < state.members.length; i++) {
+      if (String(state.members[i].qr || '').toUpperCase() === code) return state.members[i];
+    }
+    return { unknown: true, code: code };
+  }
+
+  /* 화면에 보이는 카메라 프레임 한 장 (QR 읽기용 축소본) */
+  var grabCanvas = document.createElement('canvas');
+  var grabCtx = grabCanvas.getContext('2d', { willReadFrequently: true });
+
+  function grabFrame(maxW) {
+    var vw = video.videoWidth || 0, vh = video.videoHeight || 0;
+    if (!vw || !vh) return null;
+    var scale = Math.min(1, maxW / vw);
+    var w = Math.max(120, Math.round(vw * scale));
+    var h = Math.max(120, Math.round(vh * scale));
+    if (grabCanvas.width !== w) grabCanvas.width = w;
+    if (grabCanvas.height !== h) grabCanvas.height = h;
+    try { grabCtx.drawImage(video, 0, 0, w, h); } catch (e) { return null; }
+    try { return grabCtx.getImageData(0, 0, w, h); } catch (e) { return null; }
+  }
+
+  function decodeFrame(img) {
+    if (!img || !window.jsQR) return '';
+    var r = null;
+    try { r = window.jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' }); }
+    catch (e) { return ''; }
+    return r && r.data ? String(r.data) : '';
+  }
+
+  /* 출퇴근이 확정되는 순간 사진 1장 — 카메라에 비친 그대로, 긴 변 640px */
+  function captureSnapshot() {
+    var vw = video.videoWidth || 0, vh = video.videoHeight || 0;
+    if (!vw || !vh) return '';
+    var scale = Math.min(1, SNAP_MAX / Math.max(vw, vh));
+    var w = Math.max(1, Math.round(vw * scale));
+    var h = Math.max(1, Math.round(vh * scale));
     try {
-      if (!window.faceapi) throw new Error('face-api 스크립트를 불러오지 못했어요 (vendor/face-api.js)');
-
-      if (faceapi.tf) {
-        var backendOk = false;
-        try { backendOk = await faceapi.tf.setBackend('webgl'); } catch (e) { console.warn('webgl backend', e); }
-        if (!backendOk) {
-          try { await faceapi.tf.setBackend('cpu'); } catch (e) { console.warn('cpu backend', e); }
-        }
-        try { await faceapi.tf.ready(); } catch (e) { console.warn('tf.ready', e); }
-      }
-
-      var base = new URL('models/', document.baseURI).href;
-      await Promise.all([
-        faceapi.nets.tinyFaceDetector.loadFromUri(base),
-        faceapi.nets.faceLandmark68TinyNet.loadFromUri(base),
-        faceapi.nets.faceRecognitionNet.loadFromUri(base)
-      ]);
-
-      // 워밍업(첫 인식 지연 방지)
-      try {
-        var warm = document.createElement('canvas');
-        warm.width = 128; warm.height = 128;
-        var g = warm.getContext('2d');
-        g.fillStyle = '#8a8a8a'; g.fillRect(0, 0, 128, 128);
-        await faceapi.detectAllFaces(warm, new faceapi.TinyFaceDetectorOptions({ inputSize: 160 }))
-          .withFaceLandmarks(true).withFaceDescriptors();
-      } catch (e) { console.warn('warmup', e); }
-
-      state.modelReady = true;
-      setChip('ready', 'AI 인식 준비 완료');
-      preLoopKick();
-    } catch (e) {
-      console.error('[model]', e);
-      setChip('error', '모델 로딩 실패 · 눌러서 재시도');
-      toast('얼굴 인식 모델을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.', 'bad');
-    } finally {
-      state.modelLoading = false;
-      renderToday();
-    }
-  }
-
-  function detOptions(inputSize, scoreThreshold) {
-    return new faceapi.TinyFaceDetectorOptions({
-      inputSize: inputSize || state.settings.inputSize,
-      scoreThreshold: scoreThreshold || 0.45
-    });
-  }
-
-  /* 얼굴 검출 + 랜드마크 + 128차원 특징 벡터 */
-  async function detectFaces(input, inputSize, scoreThreshold) {
-    return faceapi.detectAllFaces(input, detOptions(inputSize, scoreThreshold))
-      .withFaceLandmarks(true)
-      .withFaceDescriptors();
-  }
-
-  function normalizeDescriptor(arr) {
-    var n = 0, i;
-    for (i = 0; i < arr.length; i++) n += arr[i] * arr[i];
-    n = Math.sqrt(n) || 1;
-    var out = new Array(arr.length);
-    for (i = 0; i < arr.length; i++) out[i] = arr[i] / n;
-    return out;
-  }
-  function avgDescriptor(list) {
-    var out = new Array(128).fill(0), i, j;
-    for (i = 0; i < list.length; i++) for (j = 0; j < 128; j++) out[j] += list[i][j];
-    for (j = 0; j < 128; j++) out[j] /= list.length;
-    return normalizeDescriptor(out);
-  }
-
-  /* 등록된 직원 중 가장 가까운 사람 */
-  function bestMatch(faces) {
-    var best = null;
-    for (var i = 0; i < faces.length; i++) {
-      var d = normalizeDescriptor(Array.prototype.slice.call(faces[i].descriptor));
-      for (var j = 0; j < state.members.length; j++) {
-        var m = state.members[j];
-        var dist = faceapi.euclideanDistance(d, m.descriptor);
-        if (!best || dist < best.distance) best = { member: m, distance: dist, face: faces[i] };
-      }
-    }
-    return best;
+      var c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      var g = c.getContext('2d');
+      g.drawImage(video, 0, 0, w, h);
+      return c.toDataURL('image/jpeg', 0.72);
+    } catch (e) { return ''; }
   }
 
   /* ---------------------------------------------------------
@@ -376,14 +345,7 @@
       try { await video.play(); } catch (e) { /* 자동재생 차단 시 아래 안내 */ }
       state.cameraReady = true;
       hideCamPlaceholder();
-      setHint('얼굴을 카메라에 비춰 주세요');
-      preLoopKick();
-      var regVideo = $('#regVideo');
-      if (!$('#regOverlay').hidden && !state.reg.thumb) {
-        regVideo.srcObject = stream;
-        regVideo.play().catch(function () {});
-        $('#regPlaceholder').hidden = true;
-      }
+      setHint('직원 QR을 카메라에 비춰 주세요');
       return true;
     } catch (err) {
       console.warn('[camera]', err);
@@ -408,8 +370,6 @@
     state.stream = null;
     state.cameraReady = false;
     try { video.srcObject = null; } catch (e) { /* noop */ }
-    var rv = $('#regVideo');
-    try { rv.pause(); rv.srcObject = null; } catch (e) { /* noop */ }
   }
 
   function setHint(text, warn) {
@@ -485,7 +445,9 @@
   }
 
   /* ---------------------------------------------------------
-     7. 출퇴근 인식 흐름
+     7. 출퇴근 인식 흐름 (QR)
+     - 출근/퇴근 버튼을 누르면 그 구분으로 QR을 읽는다(버튼 없이 자동 기록하지 않음).
+     - QR이 확인되는 순간 사진 1장을 찍어 텔레그램에 함께 보낸다.
      --------------------------------------------------------- */
   function setActionEnabled(on) {
     $('#btnIn').disabled = !on;
@@ -494,75 +456,47 @@
 
   async function startScan(type) {
     if (state.mode !== 'idle') return;
-    if (state.members.length === 0) {
-      toast('먼저 설정 탭에서 이름과 얼굴을 등록해 주세요.', 'bad');
+    if (!state.members.length) {
+      toast('먼저 설정 탭에서 직원을 등록하고 QR을 발급해 주세요.', 'bad');
       return;
     }
-    if (!state.modelReady) {
-      toast(state.modelLoading ? 'AI 모델을 불러오는 중이에요. 10초만 기다려 주세요.' : 'AI 모델이 준비되지 않았어요. 위쪽 상태를 눌러 다시 시도해 주세요.', 'bad');
+    if (!qrEngineReady()) {
+      toast('QR 인식 프로그램을 불러오지 못했어요. 화면을 새로 고쳐 주세요.', 'bad');
       return;
     }
     if (!state.cameraReady) {
-      var ok = await startCamera();
-      if (!ok) { toast('카메라를 켤 수 없어요. 화면의 안내를 확인해 주세요.', 'bad'); return; }
+      var camOk = await startCamera();
+      if (!camOk) { toast('카메라를 켤 수 없어요. 화면의 안내를 확인해 주세요.', 'bad'); return; }
     }
 
     state.mode = 'scan';
     state.scanType = type;
-    state.streak = null;
     var token = ++state.scanToken;
     var typeLbl = type === 'in' ? '출근' : '퇴근';
+    var warned = null;
 
-    $('#scanBadgeTxt').textContent = typeLbl + ' 얼굴을 확인하는 중…';
+    $('#scanBadgeTxt').textContent = typeLbl + ' QR을 읽는 중…';
     $('#scanBadge').hidden = false;
-    showFaceScore(null, false);
     $('#camStage').classList.add('scanning');
-    setHint('얼굴을 화면 가운데에 맞춰 주세요');
+    setHint(typeLbl + ' QR을 사각 틀에 맞춰 주세요');
     setActionEnabled(false);
-    audioCtx(); // 사용자 제스처에서 오디오 활성화
+    audioCtx();   // 사용자 제스처에서 오디오 활성화
 
     var deadline = Date.now() + SCAN_TIMEOUT;
-    var unmatched = 0;
-
     while (Date.now() < deadline && token === state.scanToken) {
-      var faces = [];
-      try {
-        faces = await detectFaces(video, state.settings.inputSize, 0.45);
-      } catch (e) {
-        console.warn('[scan]', e);
-      }
+      var hit = scanOnce();
       if (token !== state.scanToken) return;
-
-      if (!faces.length) {
-        unmatched = 0;
-        state.streak = null;
-        $('#scanBadgeTxt').textContent = typeLbl + ' 얼굴을 확인하는 중…';
-        setHint('얼굴을 화면 가운데에 맞춰 주세요');
-      } else {
-        var best = bestMatch(faces);
-        var ok = !!(best && best.distance <= state.settings.threshold);
-        if (best) {
-          $('#scanBadgeTxt').textContent = typeLbl + ' 얼굴 확인 중 · ' +
-            (ok ? '오차 ' : '가장 가까운 오차 ') + best.distance.toFixed(2);
-        }
-        if (ok) {
-          // 연속 2프레임 같은 사람일 때만 기록 (한 프레임 우연한 오인식 차단)
-          if (state.streak && state.streak.id === best.member.id) state.streak.n++;
-          else state.streak = { id: best.member.id, n: 1 };
-          if (state.streak.n >= PRE_CONFIRM_FRAMES) {
-            finishScan(best.member, best.distance);
-            return;
-          }
-          setHint('한 번 더 확인하는 중…');
-        } else {
-          state.streak = null;
-          unmatched++;
-          if (unmatched >= 4) {
-            setHint('등록된 얼굴이 아니에요 · 설정 탭에서 등록하세요', true);
-          } else {
-            setHint('조금 더 가까이, 정면으로 봐 주세요');
-          }
-        }
+      if (hit && hit.member) {
+        var shot = captureSnapshot();      // 확정 순간의 카메라 화면 1장 (셔터음·안내 문구 없음)
+        finishScan(hit.member, shot);
+        return;
+      }
+      if (hit && hit.unknown && warned !== 'unknown') {
+        setHint('등록되지 않은 QR이에요', true);
+        warned = 'unknown';
+      } else if (hit && hit.other && warned !== 'other') {
+        setHint('출퇴근용 직원 QR이 아니에요', true);
+        warned = 'other';
       }
       await sleep(SCAN_MS);
     }
@@ -572,36 +506,43 @@
       playBuzz();
       showResultBox({
         kind: 'bad', icon: '!', name: '다시 한 번',
-        type: '얼굴을 알아보지 못했어요',
-        time: '밝은 곳에서 정면을 바라보고 다시 눌러 주세요'
+        type: 'QR을 알아보지 못했어요',
+        time: '밝은 곳에서 QR을 사각 틀에 맞춰 다시 눌러 주세요'
       });
     }
+  }
+
+  /* 프레임 한 장 읽기 → { member } | { unknown:true } | { other:true } | null(QR 없음) */
+  function scanOnce() {
+    var img = grabFrame(720);
+    if (!img) return null;
+    var raw = decodeFrame(img);
+    if (!raw) return null;
+    var found = lookupQr(raw);
+    if (!found) return { other: true };
+    return found.unknown ? { unknown: true } : { member: found };
   }
 
   function stopScan(keepHint) {
     state.scanToken++;
     state.mode = 'idle';
     state.scanType = null;
-    state.streak = null;
     $('#scanBadge').hidden = true;
-    showFaceScore(null, false);
     $('#camStage').classList.remove('scanning');
     setActionEnabled(true);
-    if (!keepHint) setHint('얼굴을 카메라에 비춰 주세요');
-    preLoopKick();
+    if (!keepHint) setHint('직원 QR을 카메라에 비춰 주세요');
   }
 
-  function finishScan(member, distance) {
+  function finishScan(member, shot) {
     var type = state.scanType;
     stopScan(true);
-    commitRecord(member, type, distance);
+    commitRecord(member, type, shot);
   }
 
-  /* 실제 저장 + 성공 오버레이 */
-  function commitRecord(member, type, distance) {
+  /* 실제 저장 + 결과 오버레이 */
+  function commitRecord(member, type, shot) {
     var res = addRecord(member, type);
     var rec = res.record;
-    clearRecognized();
 
     var lbl = type === 'in' ? '출근' : '퇴근';
     if (res.dup) {
@@ -611,7 +552,7 @@
     } else {
       playDing();
       // 저장은 위에서 이미 끝났다 — 텔레그램은 기다리지 않고 뒤에서 보낸다
-      tgNotifyRecord(rec);
+      tgNotifyRecord(rec, shot);
     }
     showResultBox({
       kind: res.dup ? 'info' : (type === 'in' ? 'ok' : 'out'),
@@ -625,7 +566,6 @@
     renderToday();
     renderRecordsIfVisible();
     if (navigator.vibrate) { try { navigator.vibrate(res.dup ? 30 : [40, 60, 40]); } catch (e) {} }
-    if (typeof distance === 'number') console.log('[match]', member.name, distance.toFixed(3));
   }
 
   /* 결과 오버레이 */
@@ -644,8 +584,7 @@
   function closeResult() {
     clearTimeout(resultTimer);
     $('#resultOverlay').hidden = true;
-    if (state.mode === 'idle') setHint('얼굴을 카메라에 비춰 주세요');
-    preLoopKick();
+    if (state.mode === 'idle') setHint('직원 QR을 카메라에 비춰 주세요');
   }
   $('#resultClose').addEventListener('click', closeResult);
   $('#resultOverlay').addEventListener('click', function (e) {
@@ -658,164 +597,8 @@
   $('#btnIn').addEventListener('click', function () { onActionClick('in'); });
   $('#btnOut').addEventListener('click', function () { onActionClick('out'); });
 
-  /* =========================================================
-     상시 얼굴 사전 인식 (얼굴 먼저 → 버튼)
-     ========================================================= */
-  var PRE_MS = 380;            // 사전 인식 주기(416 검출 + 2프레임 확인 고려)
-  var RECOGNIZED_TTL = 3000;   // 버튼을 눌렀을 때 "방금 인식"으로 인정하는 시간
-  var FACE_GONE_MS = 2000;     // 얼굴이 사라진 뒤 해제까지
-  var preRunning = false;
-  var preStop = false;
-
-  function preLoopActive() {
-    return state.modelReady && state.cameraReady && !!state.stream && state.stream.active &&
-      state.mode === 'idle' &&
-      $('#lockScreen').hidden === true &&
-      $('#resultOverlay').hidden === true &&
-      $('#regOverlay').hidden === true &&
-      $('#pinOverlay').hidden === true &&
-      $('#delPinOverlay').hidden === true &&
-      $('#editOverlay').hidden === true &&
-      $('#addOverlay').hidden === true &&
-      $('#view-kiosk').classList.contains('is-active') &&
-      document.visibilityState === 'visible';
-  }
-
-  function preLoopKick() {
-    if (preRunning || !preLoopActive()) return;
-    preLoopRun();
-  }
-
-  async function preLoopRun() {
-    preRunning = true;
-    preStop = false;
-    while (!preStop) {
-      if (!preLoopActive()) break;
-      try { await preStep(); } catch (e) { console.warn('[pre]', e); }
-      await sleep(PRE_MS);
-    }
-    preRunning = false;
-    // 조건이 다시 갖춰지면 다음 호출에서 재시작
-  }
-  function stopPreLoop() { preStop = true; }
-
-  async function preStep() {
-    if (!preLoopActive()) return;
-    var faces = [];
-    try {
-      faces = await detectFaces(video, PRE_INPUT_SIZE, 0.5);
-    } catch (e) {
-      return;
-    }
-    if (!preLoopActive()) return;
-    if (!faces.length) {
-      resetPreStreak();
-      showFaceScore(null, false);
-      ageRecognized();
-      return;
-    }
-
-    var best = bestMatch(faces);
-    var matched = !!(best && best.distance <= state.settings.threshold);
-
-    if (matched) {
-      state.missStreak = 0;
-      if (state.streak && state.streak.id === best.member.id) state.streak.n++;
-      else state.streak = { id: best.member.id, n: 1 };
-
-      var confirmed = state.streak.n >= PRE_CONFIRM_FRAMES;
-      var samePerson = state.recognized && state.recognized.member.id === best.member.id;
-
-      if (confirmed) {
-        state.recognized = { member: best.member, distance: best.distance, at: Date.now(), lastSeen: Date.now() };
-        if (samePerson && !$('#recBadge').hidden) paintRecognizedScore(best.distance);
-        else paintRecognized();
-        showFaceScore(null, false);   // 점수는 인식 배지 안에 표시
-      } else {
-        // 첫 프레임: 아직 확정 전 — 다른 사람 배지가 떠 있으면 즉시 내린다
-        if (state.recognized && !samePerson) clearRecognized();
-        showFaceScore(best.distance, false);
-      }
-    } else {
-      resetPreStreak();
-      state.missStreak++;
-      showFaceScore(best ? best.distance : null, true);
-      // 얼굴은 있는데 등록된 사람이 아님 → 잠시 뒤 배지 해제(다른 사람이 등록자로 기록되는 것 방지)
-      if (state.recognized && state.missStreak >= MISS_CLEAR_FRAMES) clearRecognized();
-      else if (!state.recognized) ageRecognized();
-    }
-  }
-
-  function resetPreStreak() {
-    state.streak = null;
-  }
-
-  function ageRecognized() {
-    if (!state.recognized) return;
-    if (Date.now() - state.recognized.lastSeen > FACE_GONE_MS) {
-      clearRecognized();
-    }
-  }
-
-  function clearRecognized() {
-    var had = !!state.recognized;
-    state.recognized = null;
-    state.missStreak = 0;
-    if (had) paintRecognized();
-  }
-
-  /* 카메라 위 작은 점수 표시 — 관리자가 현장에서 임계값을 판단할 수 있게 */
-  function showFaceScore(distance, unmatched) {
-    var el = $('#faceScore');
-    if (!el) return;
-    if (distance == null || !isFinite(distance)) { el.hidden = true; return; }
-    var d = Number(distance).toFixed(2);
-    el.hidden = false;
-    el.classList.toggle('warn', !!unmatched);
-    $('#faceScoreTxt').textContent = unmatched
-      ? '미등록 얼굴 · 가장 가까운 오차 ' + d
-      : '오차 ' + d + (state.streak && state.streak.n < PRE_CONFIRM_FRAMES ? ' · 확인 중' : '');
-  }
-
-  function paintRecognizedScore(distance) {
-    var sub = $('#recSub');
-    if (sub && isFinite(distance)) sub.textContent = '오차 ' + Number(distance).toFixed(2) + ' · 출근·퇴근 버튼을 누르세요';
-  }
-
-  function paintRecognized() {
-    var badge = $('#recBadge');
-    var rec = state.recognized;
-    var fresh = rec && (Date.now() - rec.at) <= RECOGNIZED_TTL;
-    if (rec) {
-      $('#recTxt').textContent = rec.member.name + '님 인식됨';
-      paintRecognizedScore(rec.distance);
-      if (!isFinite(rec.distance)) $('#recSub').textContent = '출근·퇴근 버튼을 누르세요';
-      badge.hidden = false;
-      $('#btnIn').classList.add('is-ready');
-      $('#btnOut').classList.add('is-ready');
-      setHint('버튼을 눌러 주세요');
-      if (fresh) { /* 최근 인식 */ }
-    } else {
-      badge.hidden = true;
-      $('#btnIn').classList.remove('is-ready');
-      $('#btnOut').classList.remove('is-ready');
-      if (state.mode === 'idle') setHint('얼굴을 카메라에 비춰 주세요');
-    }
-  }
-
   function onActionClick(type) {
     if (state.mode !== 'idle') return;
-    var rec = state.recognized;
-    if (rec && (Date.now() - rec.at) <= RECOGNIZED_TTL) {
-      commitRecord(rec.member, type, rec.distance);   // 추가 스캔 없이 바로 기록
-      return;
-    }
-    if (rec) {
-      toast('얼굴을 다시 한 번 확인할게요');
-    } else {
-      setHint('얼굴을 카메라에 비춰 주세요', true);
-      toast('먼저 카메라에 얼굴을 비춰 주세요. 잠시 확인한 뒤 기록할게요.');
-    }
     startScan(type);
   }
 
@@ -1148,7 +931,6 @@
     msg.innerHTML = '&nbsp;';
     msg.className = 'reg-msg';
     $('#editOverlay').hidden = false;
-    stopPreLoop();
     setTimeout(function () {
       var f = $('#editFields').querySelector('input, select');
       if (f) f.focus();
@@ -1158,7 +940,6 @@
   function closeEditModal() {
     $('#editOverlay').hidden = true;
     editCtx = null;
-    preLoopKick();
   }
 
   function editError(t) {
@@ -1297,7 +1078,7 @@
      --------------------------------------------------------- */
   function openAddRecordModal() {
     if (!state.members.length) {
-      toast('먼저 설정 탭에서 이름과 얼굴을 등록해 주세요.', 'bad');
+      toast('먼저 설정 탭에서 직원을 등록해 주세요.', 'bad');
       return;
     }
     var p = nowParts();
@@ -1314,13 +1095,11 @@
     msg.textContent = '출근·퇴근 중 하나만 넣어도 돼요. 같은 날 같은 구분은 새 시각으로 바뀌어요.';
     msg.className = 'reg-msg';
     $('#addOverlay').hidden = false;
-    stopPreLoop();
     setTimeout(function () { sel.focus(); }, 120);
   }
 
   function closeAddRecordModal() {
     $('#addOverlay').hidden = true;
-    preLoopKick();
   }
 
   function addError(t) {
@@ -1405,7 +1184,7 @@
 
   $('#btnAddRecord').addEventListener('click', function () {
     if (!state.members.length) {
-      toast('먼저 설정 탭에서 이름과 얼굴을 등록해 주세요.', 'bad');
+      toast('먼저 설정 탭에서 직원을 등록해 주세요.', 'bad');
       return;
     }
     askPin({
@@ -1493,13 +1272,15 @@
   var XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
   /* ---------------------------------------------------------
-     9. 직원
+     9. 직원 · QR 발급
+     - 이름만 등록하면 고유 QR이 만들어지고, 목록에서 다시 보고 PNG로 저장할 수 있다.
      --------------------------------------------------------- */
   function renderMembers() {
     $('#memberCount').textContent = state.members.length + '명';
     var grid = $('#memberGrid');
     if (!state.members.length) {
-      grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1"><div class="ico">🙂</div><p>아직 등록된 직원이 없어요.<br>위에서 이름과 얼굴을 등록해 주세요.</p></div>';
+      grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1"><div class="ico">🙂</div>' +
+        '<p>아직 등록된 직원이 없어요.<br>위에서 이름을 적고 [등록]을 누르면 QR이 만들어져요.</p></div>';
       return;
     }
     grid.innerHTML = state.members.slice().sort(function (a, b) {
@@ -1508,12 +1289,13 @@
       var dt = m.updated || m.created;
       var d = dt ? new Date(dt) : null;
       var dstr = d ? (d.getFullYear() + '.' + pad2(d.getMonth() + 1) + '.' + pad2(d.getDate())) : '';
-      return '<div class="member" data-id="' + m.id + '">' +
-        (m.thumb ? '<span class="avatar"><img src="' + m.thumb + '" alt=""></span>' : '<span class="avatar">' + esc(m.name.slice(0, 1)) + '</span>') +
-        '<div class="info"><div class="nm">' + esc(m.name) + '</div><div class="dt">등록 ' + dstr + '</div></div>' +
+      return '<div class="member" data-id="' + esc(m.id) + '">' +
+        '<span class="avatar">' + esc(m.name.slice(0, 1)) + '</span>' +
+        '<div class="info"><div class="nm">' + esc(m.name) + '</div>' +
+        '<div class="dt">' + esc(m.qr) + (dstr ? ' · ' + dstr : '') + '</div></div>' +
         '<div class="mini-actions">' +
-        '<button class="mini-btn" data-act="retake" title="얼굴 다시 등록">🔄</button>' +
-        '<button class="mini-btn" data-act="del" title="삭제">🗑️</button>' +
+        '<button class="mini-btn qr-mini" data-act="qr" type="button" title="QR 보기·저장">QR</button>' +
+        '<button class="mini-btn" data-act="del" type="button" title="삭제">🗑️</button>' +
         '</div></div>';
     }).join('');
   }
@@ -1524,10 +1306,9 @@
     var card = btn.closest('.member');
     var m = state.members.find(function (x) { return x.id === card.dataset.id; });
     if (!m) return;
-    if (btn.dataset.act === 'retake') {
-      regOpen(m);
-    } else if (btn.dataset.act === 'del') {
-      askConfirm('직원 삭제', m.name + '님을 목록에서 삭제할까요?\n지금까지의 출퇴근 기록은 그대로 남아요.', function () {
+    if (btn.dataset.act === 'qr') { openQrCard(m); return; }
+    if (btn.dataset.act === 'del') {
+      askConfirm('직원 삭제', m.name + '님을 목록에서 삭제할까요?\n지금까지의 출퇴근 기록은 그대로 남아요.\n(발급한 QR로는 더 이상 찍을 수 없어요)', function () {
         state.members = state.members.filter(function (x) { return x.id !== m.id; });
         saveMembers(); renderMembers(); renderToday(); renderStorageInfo();
         toast(m.name + '님을 삭제했어요');
@@ -1543,252 +1324,166 @@
     $('#storageInfo').textContent = '직원 ' + state.members.length + '명 · 기록 ' + state.records.length + '건 · 약 ' + Math.round(bytes / 1024) + 'KB';
   }
 
-  /* ---------------- 얼굴 등록 모달 ---------------- */
-  var regVideo = $('#regVideo');
-
-  function setRegMsg(html, kind) {
-    var el = $('#regMsg');
-    el.innerHTML = html;
-    el.className = 'reg-msg' + (kind ? ' ' + kind : '');
-  }
-  function show(el, on) { el.hidden = !on; }
-
-  function regOpen(member) {
-    state.reg = { descriptor: null, thumb: null, name: member ? member.name : '', busy: false, editing: member || null };
-    $('#regTitle').textContent = member ? member.name + '님 얼굴 다시 등록' : '얼굴 등록';
-    $('#regName').value = state.reg.name;
-    $('#regShot').hidden = true;
-    $('#regShot').removeAttribute('src');
-    regVideo.style.display = '';
-    $('#countdown').hidden = true;
-    show($('#regShoot'), true);
-    show($('#regSave'), false);
-    show($('#regRetake'), false);
-    $('#regShoot').disabled = false;
-    setRegMsg('얼굴을 타원 안에 맞추고 <b>촬영</b>을 눌러 주세요.');
-    $('#regOverlay').hidden = false;
-
-    if (state.stream && state.stream.active) {
-      regVideo.srcObject = state.stream;
-      regVideo.play().catch(function () {});
-      $('#regPlaceholder').hidden = true;
-    } else {
-      $('#regPlaceholder').hidden = false;
-      $('#regPlaceholderMsg').textContent = '잠시만 기다려 주세요.';
-      startCamera().then(function (ok) {
-        if (ok) {
-          regVideo.srcObject = state.stream;
-          regVideo.play().catch(function () {});
-          $('#regPlaceholder').hidden = true;
-        } else {
-          $('#regPlaceholderMsg').textContent = '카메라를 켜지 못했어요. [사진 파일로 등록]을 사용해 주세요.';
-        }
-      });
+  /* ---------------- 직원 등록 ---------------- */
+  function registerMember() {
+    var inp = $('#inpName');
+    var name = String(inp.value || '').replace(/\s+/g, ' ').trim();
+    if (!name) { toast('직원 이름을 입력해 주세요.', 'bad'); inp.focus(); return; }
+    var dup = null;
+    for (var i = 0; i < state.members.length; i++) {
+      if (state.members[i].name === name) { dup = state.members[i]; break; }
     }
-    setTimeout(function () { $('#regName').focus(); }, 120);
-  }
-  function regClose() {
-    $('#regOverlay').hidden = true;
-    preLoopKick();
-    regVideo.pause();
-    regVideo.srcObject = null;
-    state.reg.descriptor = null;
-    state.reg.thumb = null;
-  }
-
-  $('#btnRegister').addEventListener('click', function () {
-    var name = $('#inpName').value.trim();
-    regOpen(null);
-    if (name) $('#regName').value = name;
-  });
-  $('#regClose').addEventListener('click', regClose);
-  $('#regCancel').addEventListener('click', regClose);
-  $('#regOverlay').addEventListener('click', function (e) { if (e.target === $('#regOverlay')) regClose(); });
-
-  $('#regRetake').addEventListener('click', function () {
-    state.reg.descriptor = null;
-    state.reg.thumb = null;
-    $('#regShot').hidden = true;
-    regVideo.style.display = '';
-    if (state.stream) { regVideo.srcObject = state.stream; regVideo.play().catch(function () {}); $('#regPlaceholder').hidden = true; }
-    show($('#regShoot'), true); show($('#regSave'), false); show($('#regRetake'), false);
-    setRegMsg('다시 찍어 볼게요. 얼굴을 타원 안에 맞추고 <b>촬영</b>을 눌러 주세요.');
-  });
-
-  async function regShootFace() {
-    if (state.reg.busy) return;
-    var name = $('#regName').value.trim();
-    if (!name) { setRegMsg('이름을 먼저 입력해 주세요.', 'bad'); $('#regName').focus(); return; }
-    if (!state.modelReady) { setRegMsg('AI 모델을 아직 불러오는 중이에요. 잠시 후 다시 시도해 주세요.', 'bad'); return; }
-    if (!state.cameraReady) {
-      var ok = await startCamera();
-      if (!ok) { setRegMsg('카메라를 켜지 못했어요. [사진 파일로 등록]을 사용해 주세요.', 'bad'); return; }
+    if (dup) {
+      inp.value = '';
+      toast(name + '님은 이미 등록되어 있어요 · 발급된 QR을 보여 드릴게요');
+      openQrCard(dup);
+      return;
     }
-
-    state.reg.busy = true;
-    $('#regShoot').disabled = true;
-    try {
-      var cd = $('#countdown');
-      cd.hidden = false;
-      for (var i = 3; i > 0; i--) {
-        cd.textContent = String(i);
-        await sleep(620);
-      }
-      cd.hidden = true;
-      setRegMsg('얼굴을 확인하는 중…');
-
-      var samples = [], best = null;
-      for (var s = 0; s < 3; s++) {
-        var faces = await detectFaces(regVideo, 512, 0.5);
-        if (faces.length) {
-          faces.sort(function (a, b) { return area(b.detection.box) - area(a.detection.box); });
-          var f = faces[0];
-          samples.push(Array.prototype.slice.call(f.descriptor));
-          if (!best || f.detection.score > best.score) best = { score: f.detection.score, box: f.detection.box };
-        }
-        await sleep(240);
-      }
-      if (!samples.length) {
-        setRegMsg('얼굴을 찾지 못했어요. 밝은 곳에서 얼굴을 타원 안에 맞춰 주세요.', 'bad');
-        return;
-      }
-      state.reg.descriptor = samples.length > 1 ? avgDescriptor(samples) : normalizeDescriptor(samples[0]);
-      state.reg.thumb = makeThumb(regVideo, best.box);
-      state.reg.name = name;
-
-      var shot = $('#regShot');
-      shot.src = state.reg.thumb;
-      shot.hidden = false;
-      regVideo.style.display = 'none';
-      show($('#regShoot'), false);
-      show($('#regSave'), true);
-      show($('#regRetake'), true);
-      setRegMsg((samples.length > 1 ? samples.length + '장 중 얼굴을 확인했어요. ' : '') + '이 얼굴로 등록할까요?', 'ok');
-    } catch (e) {
-      console.error('[reg]', e);
-      setRegMsg('사진을 처리하지 못했어요: ' + esc((e && e.message) || e), 'bad');
-    } finally {
-      state.reg.busy = false;
-      $('#regShoot').disabled = false;
-      $('#countdown').hidden = true;
-    }
-  }
-  $('#regShoot').addEventListener('click', regShootFace);
-
-  function makeThumb(input, box) {
-    var vw = input.videoWidth || input.naturalWidth || input.width || 0;
-    var vh = input.videoHeight || input.naturalHeight || input.height || 0;
-    var size = 200;
-    var c = document.createElement('canvas');
-    c.width = size; c.height = size;
-    var g = c.getContext('2d');
-    if (!vw || !vh || !box) return '';
-    var side = Math.min(Math.max(box.width, box.height) * 1.6, vw, vh);
-    var cx = box.x + box.width / 2, cy = box.y + box.height / 2;
-    var sx = Math.min(Math.max(cx - side / 2, 0), Math.max(vw - side, 0));
-    var sy = Math.min(Math.max(cy - side / 2, 0), Math.max(vh - side, 0));
-    try { g.drawImage(input, sx, sy, side, side, 0, 0, size, size); } catch (e) { return ''; }
-    return c.toDataURL('image/jpeg', 0.82);
-  }
-
-  function regSave() {
-    var name = ($('#regName').value.trim() || state.reg.name || '').trim();
-    if (!name) { setRegMsg('이름을 입력해 주세요.', 'bad'); return; }
-    if (!state.reg.descriptor || state.reg.descriptor.length !== 128) {
-      setRegMsg('얼굴 정보가 없어요. 다시 촬영해 주세요.', 'bad'); return;
-    }
-    var existing = state.members.find(function (m) { return m.name === name; });
-    var normalized = state.reg.descriptor.map(function (v) { return Math.round(v * 1e6) / 1e6; });
-    if (existing) {
-      existing.descriptor = normalized;
-      existing.thumb = state.reg.thumb;
-      existing.updated = Date.now();
-      toast(name + '님 얼굴을 새로 등록했어요');
-    } else {
-      state.members.push({
-        id: uid(), name: name, descriptor: normalized,
-        thumb: state.reg.thumb, created: Date.now()
-      });
-      toast(name + '님을 등록했어요');
-    }
+    var m = { id: uid(), name: name, qr: newQrCode(), created: Date.now() };
+    state.members.push(m);
     saveMembers();
-    $('#inpName').value = '';
-    regClose();
+    inp.value = '';
     renderMembers(); renderToday(); renderStorageInfo(); renderRecordsIfVisible();
+    playDing();
+    toast(name + '님 등록 완료 · [QR 저장]으로 QR을 받아 두세요');
+    openQrCard(m);
   }
-  $('#regSave').addEventListener('click', regSave);
-
-  /* 사진 파일로 등록 */
-  $('#btnRegFile').addEventListener('click', function () { $('#regFile').click(); });
-  $('#regFile').addEventListener('change', async function (e) {
-    var file = e.target.files && e.target.files[0];
-    e.target.value = '';
-    if (!file) return;
-    if (!state.modelReady) { setRegMsg('AI 모델을 아직 불러오는 중이에요. 잠시 후 다시 시도해 주세요.', 'bad'); return; }
-    var name = $('#regName').value.trim();
-    if (!name) { setRegMsg('이름을 먼저 입력해 주세요.', 'bad'); return; }
-    setRegMsg('사진에서 얼굴을 찾는 중…');
-    try {
-      var img = await loadImageFile(file);
-      var faces = await detectFaces(img, 640, 0.5);
-      if (!faces.length) { setRegMsg('사진에서 얼굴을 찾지 못했어요. 얼굴이 크게 나온 사진을 골라 주세요.', 'bad'); return; }
-      faces.sort(function (a, b) { return area(b.detection.box) - area(a.detection.box); });
-      var f = faces[0];
-      state.reg.descriptor = normalizeDescriptor(Array.prototype.slice.call(f.descriptor));
-      state.reg.thumb = makeThumb(img, f.detection.box);
-      state.reg.name = name;
-      var shot = $('#regShot');
-      shot.src = state.reg.thumb || img.src;
-      shot.hidden = false;
-      regVideo.style.display = 'none';
-      show($('#regShoot'), false); show($('#regSave'), true); show($('#regRetake'), true);
-      setRegMsg('사진에서 얼굴을 찾았어요. 이 얼굴로 등록할까요?', 'ok');
-    } catch (err) {
-      console.error(err);
-      setRegMsg('사진을 열지 못했어요: ' + esc((err && err.message) || err), 'bad');
-    }
+  $('#btnRegister').addEventListener('click', registerMember);
+  $('#inpName').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); registerMember(); }
   });
 
-  function loadImageFile(file) {
-    return new Promise(function (resolve, reject) {
-      var url = URL.createObjectURL(file);
-      var img = new Image();
-      img.onload = function () { resolve(img); };
-      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('이미지를 읽을 수 없어요')); };
-      img.src = url;
-    });
+  /* ---------------- QR 카드 (보기 · PNG 저장) ---------------- */
+  var QR_FONT = '"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR","Nanum Gothic",sans-serif';
+  var qrCardMember = null;
+
+  /* 직원 이름이 크게 들어간 QR 카드 — 스티커·사원증 인쇄용 */
+  function drawQrCard(member, canvas) {
+    var W = 800, TOP = 96, NAME_Y = 214, QR_Y = 288, QR_PX = 540;
+    var qr = qrcode(0, 'M');
+    qr.addData(qrTextOf(member), 'Byte');
+    qr.make();
+    var n = qr.getModuleCount();
+    var quiet = 4;                                   // QR 규격 여백(모듈 4칸)
+    var cell = Math.max(1, Math.floor(QR_PX / (n + quiet * 2)));
+    var side = cell * (n + quiet * 2);
+    var qrX = Math.round((W - side) / 2);
+    var H = QR_Y + side + 190;
+
+    canvas.width = W;
+    canvas.height = H;
+    var g = canvas.getContext('2d');
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, W, H);
+
+    /* 위쪽 띠 */
+    g.fillStyle = '#0f6b57';
+    g.fillRect(0, 0, W, TOP);
+    g.fillStyle = '#ffffff';
+    g.textAlign = 'left';
+    g.font = '700 36px ' + QR_FONT;
+    g.fillText('백년식당', 46, TOP / 2 + 1);
+    g.textAlign = 'right';
+    g.font = '700 26px ' + QR_FONT;
+    g.fillStyle = 'rgba(255,255,255,.92)';
+    g.fillText('출퇴근 QR', W - 46, TOP / 2 + 1);
+
+    /* 직원 이름 — 길면 폭에 맞게 줄인다 */
+    g.textAlign = 'center';
+    g.fillStyle = '#12211c';
+    var nameSize = 84;
+    g.font = '800 ' + nameSize + 'px ' + QR_FONT;
+    while (nameSize > 34 && g.measureText(member.name).width > W - 120) {
+      nameSize -= 4;
+      g.font = '800 ' + nameSize + 'px ' + QR_FONT;
+    }
+    g.fillText(member.name, W / 2, NAME_Y);
+
+    /* QR */
+    g.strokeStyle = '#e6ece9';
+    g.lineWidth = 3;
+    g.strokeRect(qrX - 12, QR_Y - 12, side + 24, side + 24);
+    g.fillStyle = '#0b1512';
+    for (var r = 0; r < n; r++) {
+      for (var c = 0; c < n; c++) {
+        if (!qr.isDark(r, c)) continue;
+        g.fillRect(qrX + (c + quiet) * cell, QR_Y + (r + quiet) * cell, cell, cell);
+      }
+    }
+
+    /* QR 번호 */
+    var codeY = QR_Y + side + 66;
+    g.fillStyle = '#7b8b85';
+    g.font = '700 22px ' + QR_FONT;
+    g.fillText('QR 번호', W / 2, codeY);
+    g.fillStyle = '#12211c';
+    g.font = '700 34px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    g.fillText(String(member.qr || ''), W / 2, codeY + 44);
   }
+
+  function openQrCard(member) {
+    if (!member) return;
+    qrCardMember = member;
+    $('#qrTitle').textContent = member.name + '님 QR';
+    var canvas = $('#qrCanvas');
+    canvas.width = 800;
+    canvas.height = 1040;
+    try { drawQrCard(member, canvas); }
+    catch (e) {
+      console.error('[qr]', e);
+      toast('QR 이미지를 만들지 못했어요. 화면을 새로 고쳐 주세요.', 'bad');
+    }
+    $('#qrOverlay').hidden = false;
+  }
+  function closeQrCard() {
+    $('#qrOverlay').hidden = true;
+    qrCardMember = null;
+  }
+
+  function qrFileName(name) {
+    return '백년식당_출퇴근QR_' + String(name || '').replace(/[\\/:*?"<>|\s]/g, '') + '.png';
+  }
+  function saveQrCard() {
+    var m = qrCardMember;
+    if (!m) return;
+    var canvas = $('#qrCanvas');
+    var fname = qrFileName(m.name);
+    function hand(url, revoke) {
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = fname;
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () {
+        if (a.parentNode) a.parentNode.removeChild(a);
+        if (revoke) { try { URL.revokeObjectURL(url); } catch (e) {} }
+      }, 2000);
+      toast('QR 이미지를 저장했어요 · 사진첩이나 다운로드 폴더에서 확인하세요');
+    }
+    if (canvas.toBlob) {
+      canvas.toBlob(function (blob) {
+        if (!blob) { toast('QR 이미지를 만들지 못했어요.', 'bad'); return; }
+        hand(URL.createObjectURL(blob), true);
+      }, 'image/png');
+    } else {
+      hand(canvas.toDataURL('image/png'), false);
+    }
+  }
+
+  $('#qrSave').addEventListener('click', saveQrCard);
+  $('#qrClose').addEventListener('click', closeQrCard);
+  $('#qrDone').addEventListener('click', closeQrCard);
+  $('#qrOverlay').addEventListener('click', function (e) {
+    if (e.target === $('#qrOverlay')) closeQrCard();
+  });
 
   /* ---------------------------------------------------------
      10. 설정
      --------------------------------------------------------- */
-  function syncSettingsUI() {
-    var th = Number(state.settings.threshold);
-    if (!isFinite(th)) th = TH_DEFAULT;
-    $('#thRange').min = TH_MIN;
-    $('#thRange').max = TH_MAX;
-    $('#thRange').step = '0.01';
-    $('#thRange').value = th;
-    $('#thVal').textContent = th.toFixed(2);
-    var note = $('#thNote');
-    if (note) {
-      if (state.thMigratedFrom != null) {
-        note.hidden = false;
-        note.textContent = '예전 기준 ' + Number(state.thMigratedFrom).toFixed(2) + ' → 새 기준 ' + th.toFixed(2) +
-          ' 로 자동으로 엄격하게 바꿨어요. 다른 사람이 자꾸 인식되면 0.02씩 더 낮춰 보세요.';
-      } else {
-        note.hidden = true;
-        note.textContent = '';
-      }
-    }
-  }
-  $('#thRange').addEventListener('input', function () {
-    state.settings.threshold = Number(this.value);
-    state.settings.thv = TH_VER;
-    state.thMigratedFrom = null;
-    $('#thVal').textContent = state.settings.threshold.toFixed(2);
-    saveSettings(); syncSettingsUI();
-  });
+  /* 인식 민감도 조절은 QR 방식에서 필요 없어졌다. 접근 비밀번호는 아래 잠금 부분에서 다룬다. */
   $('#btnFull').addEventListener('click', function () {
     if (!document.fullscreenElement) {
       (document.documentElement.requestFullscreen || function () {}).call(document.documentElement);
@@ -1890,12 +1585,51 @@
     return j;
   }
 
-  /* 출퇴근 저장 직후 호출 — 기다리지 않고 던지기만 한다(등록은 이미 저장됨) */
-  function tgNotifyRecord(rec) {
+  /* dataURL(jpeg) → Blob (sendPhoto는 파일 업로드라 Blob이 필요하다) */
+  function dataUrlToBlob(url) {
+    try {
+      var m = /^data:([^;]+);base64,(.*)$/.exec(String(url || ''));
+      if (!m) return null;
+      var bin = atob(m[2]);
+      var len = bin.length, bytes = new Uint8Array(len), i;
+      for (i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
+      return new Blob([bytes], { type: m[1] || 'image/jpeg' });
+    } catch (e) { return null; }
+  }
+
+  /* 사진 1장 + 문구 전송 — sendPhoto (multipart/form-data) */
+  async function tgSendPhoto(token, chat, blob, caption) {
+    var res, j = null;
+    try {
+      var fd = new FormData();
+      fd.append('chat_id', String(chat));
+      fd.append('caption', caption);
+      fd.append('photo', blob, 'chulgeun.jpg');
+      res = await fetch(TG_API + token + '/sendPhoto', { method: 'POST', body: fd });
+    } catch (e) {
+      var ne = new Error('인터넷에 연결하지 못했어요. 기기의 Wi-Fi를 확인해 주세요.');
+      ne.network = true;
+      throw ne;
+    }
+    try { j = await res.json(); } catch (e) {}
+    if (!j || j.ok !== true) throw new Error(tgErrorText(j, res.status));
+    return j;
+  }
+
+  /* 출퇴근 저장 직후 호출 — 기다리지 않고 던지기만 한다(등록은 이미 저장됨)
+     사진을 못 보내면 글자 알림이라도 보내 알림이 빠지지 않게 한다. */
+  function tgNotifyRecord(rec, shot) {
     try {
       if (!tgReady() || !rec || !rec.name) return;
       var text = tgText(rec.type, rec.name, rec.date, rec.time);
-      tgPost(state.tg.token, state.tg.chat, text).then(function () {
+      var blob = shot ? dataUrlToBlob(shot) : null;
+      var job = blob
+        ? tgSendPhoto(state.tg.token, state.tg.chat, blob, text).catch(function (e) {
+            console.warn('[telegram] 사진 전송 실패 · 글자로 대신 보냄', (e && e.message) || e);
+            return tgPost(state.tg.token, state.tg.chat, text);
+          })
+        : tgPost(state.tg.token, state.tg.chat, text);
+      job.then(function () {
         state.tg.lastAt = tgYmd(rec.date) + ' ' + rec.time;
         state.tg.lastOk = true;
         saveTg();
@@ -2360,11 +2094,9 @@
   }
 
   function showLock() {
-    try { stopPreLoop(); } catch (e) {}
-    clearRecognized();
     try { stopScan(true); } catch (e) {}
     try { closeResult(); } catch (e) {}
-    if (!$('#regOverlay').hidden) regClose();
+    if (!$('#qrOverlay').hidden) closeQrCard();
     if (!$('#pinOverlay').hidden) $('#pinOverlay').hidden = true;
     if (!$('#editOverlay').hidden) $('#editOverlay').hidden = true;
     editCtx = null;
@@ -2490,14 +2222,12 @@
     err.innerHTML = '&nbsp;';
     err.className = 'reg-msg';
     $('#delPinOverlay').hidden = false;
-    stopPreLoop();
     setTimeout(function () { $('#delPinInput').focus(); }, 120);
   }
   function closeDelPin() {
     $('#delPinOverlay').hidden = true;
     $('#delPinInput').value = '';
     pinCb = null;
-    preLoopKick();
   }
   async function tryDelPin() {
     var v = $('#delPinInput').value.trim();
@@ -2519,7 +2249,6 @@
     $('#delPinOverlay').hidden = true;
     $('#delPinInput').value = '';
     pinCb = null;
-    preLoopKick();
     if (cb) cb();
   }
   $('#delPinNo').addEventListener('click', closeDelPin);
@@ -2550,10 +2279,8 @@
       keepAwake();
       tgPollKick();   // 탭으로 돌아오면 텔레그램 명령을 바로 확인
       if (!$('#lockScreen').hidden) return;   // 잠금 중에는 카메라를 켜지 않음
-      if (!state.cameraReady || !state.stream || !state.stream.active) {
+      if (!state.stream || !state.stream.active) {
         if ($('#view-kiosk').classList.contains('is-active')) startCamera();
-      } else {
-        preLoopKick();
       }
     }
   });
@@ -2568,10 +2295,9 @@
   });
 
   function init() {
-    migrateSettings();
     tickClock();
     setInterval(tickClock, 1000);
-    syncSettingsUI();
+    setQrChip();
     renderToday();
     renderMembers();
     renderStorageInfo();
@@ -2580,7 +2306,6 @@
     fillSelects();
     renderRecords();
     keepAwake();
-    initModels();
     initLock().then(function (authed) {
       if (authed) startCamera();
     });
@@ -2590,11 +2315,18 @@
   if (/[?&]debug=1/.test(location.search)) {
     window.__kiosk = {
       state: state,
-      detectFaces: detectFaces,
-      bestMatch: bestMatch,
-      preStep: preStep,
-      showFaceScore: showFaceScore,
-      normalize: normalizeDescriptor,
+      qrTextOf: qrTextOf,
+      lookupQr: lookupQr,
+      newQrCode: newQrCode,
+      registerMember: registerMember,
+      openQrCard: openQrCard,
+      closeQrCard: closeQrCard,
+      saveQrCard: saveQrCard,
+      drawQrCard: drawQrCard,
+      captureSnapshot: captureSnapshot,
+      scanOnce: scanOnce,
+      startScan: startScan,
+      commitRecord: commitRecord,
       addRecord: addRecord,
       sameTypeRecord: sameTypeRecord,
       upsertRecord: upsertRecord,
@@ -2605,9 +2337,9 @@
       allDayRows: allDayRows,
       dailySheetAOA: dailySheetAOA,
       buildXlsx: buildXlsx,
-      makeThumb: makeThumb,
       tgText: tgText,
       tgPost: tgPost,
+      tgSendPhoto: tgSendPhoto,
       tgPollOnce: tgPollOnce,
       tgPollKick: tgPollKick,
       tgParseCommand: tgParseCommand,
@@ -2617,20 +2349,8 @@
       tgReplyPeriod: tgReplyPeriod,
       tgNotifyRecord: tgNotifyRecord,
       tgStatusText: tgStatusText,
-      addMemberFromImage: async function (img, name) {
-        var faces = await detectFaces(img, 640, 0.5);
-        if (!faces.length) return null;
-        faces.sort(function (a, b) { return area(b.detection.box) - area(a.detection.box); });
-        var f = faces[0];
-        var m = { id: uid(), name: name, descriptor: normalizeDescriptor(Array.prototype.slice.call(f.descriptor)).map(function (v) { return Math.round(v * 1e6) / 1e6; }), thumb: makeThumb(img, f.detection.box), created: Date.now() };
-        state.members.push(m); saveMembers(); renderMembers(); renderToday();
-        return m;
-      },
-      exportAll: function () { return { members: state.members, records: state.records, settings: state.settings }; },
-      paintRecognized: paintRecognized,
-      commitRecord: commitRecord,
-      preLoopActive: preLoopActive,
-      ui: { toast: toast, switchView: switchView, regOpen: regOpen, regShootFace: regShootFace, regSave: regSave, showResultBox: showResultBox }
+      exportAll: function () { return { members: state.members, records: state.records }; },
+      ui: { toast: toast, switchView: switchView, showResultBox: showResultBox }
     };
   }
 

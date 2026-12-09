@@ -7,10 +7,10 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#0f6b57">
-<meta name="description" content="얼굴인식 출퇴근 키오스크">
+<meta name="description" content="QR 출퇴근 키오스크">
 <title>출퇴근</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%230f6b57'/%3E%3Ccircle cx='32' cy='25' r='9' fill='%23fff'/%3E%3Cpath d='M15 55c0-9 7.6-16 17-16s17 7 17 16z' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=2026-12-08a">
+<link rel="stylesheet" href="styles.css?v=2026-12-09a">
 </head>
 <body>
 <div class="app">
@@ -31,7 +31,7 @@
     </div>
 
     <div class="top-actions">
-      <button class="status-chip" id="modelChip" type="button" title="AI 모델 상태">
+      <button class="status-chip" id="modelChip" type="button" title="QR 인식 상태">
         <i class="dot"></i><span id="modelChipTxt">준비 중…</span>
       </button>
       <button class="icon-btn" id="btnFull" type="button" title="전체화면" aria-label="전체화면">⛶</button>
@@ -60,8 +60,8 @@
           <div class="cam-stage" id="camStage">
             <video id="video" playsinline muted autoplay></video>
 
-            <div class="face-guide" id="faceGuide" aria-hidden="true">
-              <div class="oval"></div>
+            <div class="qr-frame" id="qrFrame" aria-hidden="true">
+              <div class="box"><i></i><i></i><i></i><i></i></div>
             </div>
 
             <div class="cam-placeholder" id="camPlaceholder" hidden>
@@ -73,33 +73,23 @@
 
             <div class="scan-badge" id="scanBadge" hidden>
               <span class="spin"></span>
-              <span id="scanBadgeTxt">얼굴을 확인하는 중…</span>
+              <span id="scanBadgeTxt">QR을 확인하는 중…</span>
               <button class="scan-cancel" id="btnScanCancel" type="button">그만</button>
             </div>
 
-            <div class="cam-hint" id="camHint">얼굴을 화면 가운데에 맞춰 주세요</div>
-
-            <div class="face-score" id="faceScore" hidden>
-              <span id="faceScoreTxt">오차 0.00</span>
-            </div>
-
-            <div class="rec-badge" id="recBadge" hidden>
-              <span class="rec-ico" aria-hidden="true">✓</span>
-              <span class="rec-txt" id="recTxt">인식됨</span>
-              <span class="rec-sub" id="recSub">출근·퇴근 버튼을 누르세요</span>
-            </div>
+            <div class="cam-hint" id="camHint">직원 QR을 카메라에 비춰 주세요</div>
           </div>
         </div>
 
         <div class="actions">
           <button class="act act-in" id="btnIn" type="button">
             <span class="act-label">출근</span>
-            <span class="act-sub">누르면 얼굴 인식</span>
+            <span class="act-sub">누르면 QR 인식</span>
           </button>
 
           <button class="act act-out" id="btnOut" type="button">
             <span class="act-label">퇴근</span>
-            <span class="act-sub">누르면 얼굴 인식</span>
+            <span class="act-sub">누르면 QR 인식</span>
           </button>
         </div>
 
@@ -110,7 +100,7 @@
           </div>
           <div class="today-strip" id="todayStrip"><span class="empty-mini">아직 오늘 기록이 없어요</span></div>
           <div class="setup-banner" id="setupBanner" hidden>
-            <span>아직 등록된 직원이 없어요.<br>이름과 얼굴을 먼저 등록해 주세요.</span>
+            <span>아직 등록된 직원이 없어요.<br>이름을 등록하고 QR을 발급해 주세요.</span>
             <button class="btn btn-brand btn-sm" id="btnGoMembers" type="button">직원 등록</button>
           </div>
         </div>
@@ -167,38 +157,29 @@
         <div class="card">
           <div class="card-head">
             <div>
-              <h2>얼굴 등록</h2>
-              <p class="card-sub">이름을 적고 얼굴을 촬영하면 출퇴근 인식 대상이 돼요.</p>
+              <h2>직원 등록 · QR 발급</h2>
+              <p class="card-sub">이름만 적고 [등록]을 누르면 출퇴근용 QR이 만들어져요.</p>
             </div>
           </div>
           <div class="add-row">
             <input class="input" id="inpName" type="text" placeholder="이름 (예: 김철수)" autocomplete="off" maxlength="20" inputmode="text">
-            <button class="btn btn-brand" id="btnRegister" type="button">촬영</button>
+            <button class="btn btn-brand" id="btnRegister" type="button">등록</button>
           </div>
+          <p class="setting-hint">등록하면 QR 화면이 바로 열려요. [QR 저장]으로 PNG를 받아 인쇄하거나 폰 뒷면에 붙여 주세요.</p>
         </div>
 
         <div class="card">
           <div class="card-head">
             <div>
               <h2>등록된 직원 <span class="count-pill" id="memberCount">0명</span></h2>
-              <p class="card-sub">얼굴을 다시 찍으면 같은 이름의 직원이 새 얼굴로 바뀌어요.</p>
+              <p class="card-sub">[QR]을 누르면 QR을 다시 보고 저장할 수 있어요.</p>
             </div>
           </div>
           <div class="member-grid" id="memberGrid"></div>
         </div>
 
         <div class="card">
-          <div class="card-head"><div><h2>설정</h2><p class="card-sub">인식이 너무 엄격하거나 헷갈릴 때 조절하세요.</p></div></div>
-
-          <div class="setting-row th-row">
-            <div class="setting-label">
-              <strong>인식 민감도</strong>
-              <span>현재 <b id="thVal">0.40</b> · 낮을수록 엄격 · 높을수록 관대 (추천 0.36~0.42)</span>
-            </div>
-            <input class="range" id="thRange" type="range" min="0.25" max="0.60" step="0.01" value="0.40">
-          </div>
-          <p class="setting-hint">카메라 위 숫자는 지금 얼굴과 등록된 얼굴의 오차예요.<br>내 얼굴이 0.3대인데 다른 사람이 인식되면 0.02씩 낮춰 보세요.</p>
-          <p class="setting-hint th-note" id="thNote" hidden></p>
+          <div class="card-head"><div><h2>설정</h2><p class="card-sub">직원 등록·기록·설정은 관리자 비밀번호로 잠겨 있어요.</p></div></div>
 
           <div class="setting-row">
             <div class="setting-label">
@@ -223,7 +204,7 @@
             <div>
               <h2>📨 텔레그램 실시간 알림</h2>
               <ul class="card-bullets">
-                <li>출퇴근이 찍히면 텔레그램으로 바로 알려드려요.</li>
+                <li>출퇴근이 찍히면 현장 사진과 함께 텔레그램으로 바로 알려드려요.</li>
                 <li>봇에 <b>기록</b>이나 <b>엑셀</b>을 보내면 이번 달 내역을 받아요. (화면이 켜져 있어야 응답해요)</li>
               </ul>
             </div>
@@ -270,7 +251,7 @@
               <li>위 칸에 <b>봇 토큰</b>을 붙여넣고 <b>[🔎 채팅 ID 자동 찾기]</b>를 누르면 가장 최근 대화의 ID가 채워져요.</li>
               <li><b>[저장]</b> → <b>[✈️ 테스트 보내기]</b>로 메시지가 오는지 확인한 뒤 <b>알림 켜기</b> 스위치를 켜요.</li>
             </ol>
-            <p class="help-note">※ 알림 문구는 <b>YYMMDD 출근 홍길동 09:00</b> 형식이에요.<br>설정은 이 기기에만 저장되어, 링크를 공유해도 매장마다 따로 써요.</p>
+            <p class="help-note">※ 알림 문구는 <b>YYMMDD 출근 홍길동 09:00</b> 형식으로 오고, 찍힐 때 사진도 함께 와요.<br>설정은 이 기기에만 저장되어, 링크를 공유해도 매장마다 따로 써요.</p>
             <p class="help-note">※ 봇에게 보낼 수 있는 명령<br><b>기록</b>·<b>엑셀</b>·<b>이번달</b> — 이번 달 내역과 엑셀<br><b>전체</b> — 전체 기간 / <b>11월</b>·<b>2611</b>·<b>2026-11</b> — 그 달 / <b>도움</b> — 안내<br>결과는 설정한 채팅 ID로만 가요. 매장 기기 화면이 켜져 있는 동안 15초마다 확인해요.</p>
           </details>
         </div>
@@ -295,45 +276,21 @@
 <!-- ================= 토스트 ================= -->
 <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
 
-<!-- ================= 얼굴 등록 모달 ================= -->
-<div class="overlay" id="regOverlay" hidden>
-  <div class="modal reg-modal">
+<!-- ================= 직원 QR (보기·저장) ================= -->
+<div class="overlay" id="qrOverlay" hidden>
+  <div class="modal qr-modal">
     <div class="modal-head">
-      <h3 id="regTitle">얼굴 등록</h3>
-      <button class="icon-btn" id="regClose" type="button" aria-label="닫기">✕</button>
+      <h3 id="qrTitle">직원 QR</h3>
+      <button class="icon-btn" id="qrClose" type="button" aria-label="닫기">✕</button>
     </div>
 
-    <div class="modal-body">
-      <div class="reg-stage" id="regStage">
-        <video id="regVideo" playsinline muted autoplay></video>
-        <div class="face-guide sm" id="regGuide"><div class="oval"></div></div>
-        <div class="reg-placeholder" id="regPlaceholder" hidden>
-          <div class="ph-ico">📷</div>
-          <p class="ph-title">카메라를 켜는 중이에요</p>
-          <p class="ph-sub" id="regPlaceholderMsg">잠시만 기다려 주세요.</p>
-        </div>
-        <div class="countdown" id="countdown" hidden>3</div>
-        <img class="reg-shot" id="regShot" alt="촬영한 얼굴" hidden>
-      </div>
-
-      <div class="reg-fields">
-        <label class="field">
-          <span>이름</span>
-          <input class="input" id="regName" type="text" placeholder="이름을 입력하세요" maxlength="20" autocomplete="off">
-        </label>
-        <p class="reg-msg" id="regMsg">얼굴을 타원 안에 맞추고 <b>촬영</b>을 눌러 주세요.</p>
-        <div class="reg-actions">
-          <button class="btn btn-ghost btn-sm" id="btnRegFile" type="button">📁 사진 파일로 등록</button>
-          <input type="file" id="regFile" accept="image/*" hidden>
-        </div>
-      </div>
+    <div class="modal-body qr-body">
+      <canvas class="qr-canvas" id="qrCanvas" width="800" height="1040"></canvas>
     </div>
 
     <div class="modal-foot">
-      <button class="btn btn-ghost" id="regCancel" type="button">취소</button>
-      <button class="btn btn-ghost" id="regRetake" type="button" hidden>다시 촬영</button>
-      <button class="btn btn-brand" id="regShoot" type="button">촬영</button>
-      <button class="btn btn-brand" id="regSave" type="button" hidden>등록하기</button>
+      <button class="btn btn-ghost" id="qrDone" type="button">닫기</button>
+      <button class="btn btn-brand" id="qrSave" type="button">QR 저장 (PNG)</button>
     </div>
   </div>
 </div>
@@ -471,8 +428,9 @@
   </div>
 </div>
 
-<script src="vendor/face-api.js"></script>
+<script src="vendor/qrcode-generator.js"></script>
+<script src="vendor/jsQR.js"></script>
 <script src="vendor/xlsx.mini.min.js"></script>
-<script src="app.js?v=2026-12-08a"></script>
+<script src="app.js?v=2026-12-09a"></script>
 </body>
 </html>
