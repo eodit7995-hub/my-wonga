@@ -1,5 +1,5 @@
 /* =========================================================
-   백년식당 출퇴근 키오스크
+   출퇴근 키오스크
    - 직원별 QR 발급 / QR 인식 출근·퇴근 / 월별 조회·엑셀(.xlsx)
    - 출퇴근이 찍히는 순간의 카메라 사진을 텔레그램 알림에 함께 보낸다
    - 데이터: 브라우저 localStorage (기기 안에만 저장)
@@ -16,7 +16,8 @@
     settings: 'bnck_settings_v1',
     lock: 'bnck_lock_v1',
     auth: 'bnck_auth_v1',
-    tg: 'bnck_telegram_v1'
+    tg: 'bnck_telegram_v1',
+    autobak: 'bnck_autobak_v1'
   };
   var DOW = ['일', '월', '화', '수', '목', '금', '토'];
   var SCAN_MS = 110;          // QR 한 번 읽는 주기
@@ -1382,13 +1383,10 @@
     g.fillStyle = '#0f6b57';
     g.fillRect(0, 0, W, TOP);
     g.fillStyle = '#ffffff';
-    g.textAlign = 'left';
-    g.font = '700 36px ' + QR_FONT;
-    g.fillText('백년식당', 46, TOP / 2 + 1);
-    g.textAlign = 'right';
-    g.font = '700 26px ' + QR_FONT;
-    g.fillStyle = 'rgba(255,255,255,.92)';
-    g.fillText('출퇴근 QR', W - 46, TOP / 2 + 1);
+    g.textAlign = 'center';
+    g.font = '700 30px ' + QR_FONT;
+    g.fillStyle = 'rgba(255,255,255,.95)';
+    g.fillText('출퇴근 QR', W / 2, TOP / 2 + 1);
 
     /* 직원 이름 — 길면 폭에 맞게 줄인다 */
     g.textAlign = 'center';
@@ -1443,7 +1441,7 @@
   }
 
   function qrFileName(name) {
-    return '백년식당_출퇴근QR_' + String(name || '').replace(/[\\/:*?"<>|\s]/g, '') + '.png';
+    return '출퇴근QR_' + String(name || '').replace(/[\\/:*?"<>|\s]/g, '') + '.png';
   }
   function saveQrCard() {
     var m = qrCardMember;
@@ -1896,8 +1894,8 @@
   }
   function tgXlsxName(p) {
     return p.all
-      ? '백년식당_출퇴근기록_전체.xlsx'
-      : '백년식당_출퇴근기록_' + p.y + pad2(p.m) + '.xlsx';
+      ? '출퇴근기록_전체.xlsx'
+      : '출퇴근기록_' + p.y + pad2(p.m) + '.xlsx';
   }
 
   /* 직원별 누적 요약 텍스트 */
@@ -1916,7 +1914,7 @@
     var keys = Object.keys(groups).sort(function (a, b) {
       return groups[a].name.localeCompare(groups[b].name, 'ko');
     });
-    var lines = ['📊 백년식당 ' + tgPeriodLabel(p) + ' 누적 (' + stamp + ' 기준)'];
+    var lines = ['📊 ' + tgPeriodLabel(p) + ' 누적 (' + stamp + ' 기준)'];
     keys.forEach(function (k) {
       var g = groups[k];
       lines.push('• ' + g.name + ': 출근 ' + g.days + '일 · ' + fmtMinutes(g.min || 0) + ' (' + rateHours(g.min || 0) + 'h)');
@@ -1974,6 +1972,36 @@
       saveTg();
     } catch (e) {
       console.warn('[telegram]', (e && e.message) || e);
+    }
+  }
+
+  /* ---------------------------------------------------------
+     지난달 엑셀 자동 백업
+     - 화면에는 아무 버튼도 없이, 앱을 열 때 그 달에 한 번만 조용히 보낸다.
+     - 보낸 달은 K.autobak 에 'YYYY-MM' = true 로 남겨 다시 보내지 않는다.
+     - 그 달 기록이 0건이면 보내지도, 표시하지도 않는다(나중에 기록이 생기면 그때 보냄).
+     - 실패하면 표시를 남기지 않아 다음에 앱을 열 때 다시 시도한다.
+     - 어떤 경우에도 출퇴근 화면 동작에 영향을 주지 않는다.
+     --------------------------------------------------------- */
+  async function autoBackupLastMonth() {
+    try {
+      if (!state.tg || state.tg.on !== true || !state.tg.token || !state.tg.chat) return;
+      var now = nowParts();
+      var p = now.m === 1 ? { y: now.y - 1, m: 12 } : { y: now.y, m: now.m - 1 };
+      var ymKey = p.y + '-' + pad2(p.m);
+      var sent = readJSON(K.autobak, {}) || {};
+      if (sent[ymKey] === true) return;
+      var rows = dayRows(p.y, p.m);
+      if (!rows || rows.length === 0) return;
+      var file = tgPeriodFile(p, rows);
+      if (!file) return;
+      await tgSendText('[자동 백업] ' + p.y + '년 ' + p.m + '월 출퇴근 엑셀입니다. (앱을 열 때 지난달 기록을 자동으로 한 번 보냅니다)');
+      await tgPostDocument(state.tg.token, state.tg.chat, file);
+      sent = readJSON(K.autobak, {}) || {};
+      sent[ymKey] = true;
+      writeJSON(K.autobak, sent);
+    } catch (e) {
+      console.warn('[autobak]', (e && e.message) || e);
     }
   }
 
@@ -2302,6 +2330,7 @@
     renderMembers();
     renderStorageInfo();
     tgSetupUI();
+    setTimeout(function () { autoBackupLastMonth(); }, 3000);
     tgPollStart();
     fillSelects();
     renderRecords();
@@ -2323,6 +2352,7 @@
       closeQrCard: closeQrCard,
       saveQrCard: saveQrCard,
       drawQrCard: drawQrCard,
+      qrFileName: qrFileName,
       captureSnapshot: captureSnapshot,
       scanOnce: scanOnce,
       startScan: startScan,
@@ -2348,6 +2378,7 @@
       tgHandleUpdate: tgHandleUpdate,
       tgReplyPeriod: tgReplyPeriod,
       tgNotifyRecord: tgNotifyRecord,
+      autoBackupLastMonth: autoBackupLastMonth,
       tgStatusText: tgStatusText,
       exportAll: function () { return { members: state.members, records: state.records }; },
       ui: { toast: toast, switchView: switchView, showResultBox: showResultBox }
