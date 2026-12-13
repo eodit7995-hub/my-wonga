@@ -1,0 +1,416 @@
+/* =========================================================
+   백년식당 직원 매뉴얼 — 앱 로직 (읽기 전용)
+   CONFIG 는 index.html 상단에 있습니다.
+   ========================================================= */
+
+(function () {
+  "use strict";
+
+  /* 오류 수집(검증용, 화면에는 나오지 않음): 주소 뒤에 #debug 를 붙이면 window.__errs 에 쌓입니다 */
+  if (location.hash === "#debug") {
+    window.__errs = [];
+    window.addEventListener("error", function (e) { window.__errs.push(String(e.message)); });
+    window.addEventListener("unhandledrejection", function (e) { window.__errs.push("promise: " + e.reason); });
+  }
+
+  var PLACEHOLDER = "확인·입력 필요";
+  var $ = function (sel, root) { return (root || document).querySelector(sel); };
+  var state = { part: "pack", q: "", cat: "전체", needOnly: false };
+
+  /* ---------- 유틸 ---------- */
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+  function fmt(s) {
+    return esc(s)
+      .replace(/\[확인·입력 필요\]/g, '<span class="need">확인·입력 필요</span>')
+      .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  }
+  function needCount(obj) {
+    var m = JSON.stringify(obj).match(/확인·입력 필요/g);
+    return m ? m.length : 0;
+  }
+  function partOf(id) {
+    for (var i = 0; i < MANUAL.parts.length; i++) if (MANUAL.parts[i].id === id) return MANUAL.parts[i];
+    return MANUAL.parts[0];
+  }
+  function sectionsOf(part) {
+    return SECTIONS.filter(function (s) { return s.part === part; });
+  }
+  function categoriesOf(part) {
+    var out = [];
+    sectionsOf(part).forEach(function (s) {
+      if (out.indexOf(s.category) < 0) out.push(s.category);
+    });
+    return out;
+  }
+  function pad(n) { return String(n).padStart(2, "0"); }
+  function today() {
+    var d = new Date();
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  }
+  function otherPartWords(part) {
+    return MANUAL.parts.filter(function (p) { return p.id !== part; })
+      .map(function (p) { return p.label; }).join(" · ");
+  }
+
+  /* ---------- 체크리스트(이 기기에만 저장, 매뉴얼 내용은 바뀌지 않음) ---------- */
+  var CK = "bm.chk.";
+  function getChecks(key) {
+    try {
+      var o = JSON.parse(localStorage.getItem(CK + key) || "null");
+      if (!o || o.d !== today()) return {};
+      return o.v || {};
+    } catch (e) { return {}; }
+  }
+  function setChecks(key, v) {
+    try { localStorage.setItem(CK + key, JSON.stringify({ d: today(), v: v })); } catch (e) {}
+  }
+
+  /* ---------- 블록 렌더 ---------- */
+  function renderBlock(b) {
+    switch (b.t) {
+      case "p":
+        return '<div class="b"><p class="b-p">' + fmt(b.text) + "</p></div>";
+
+      case "note":
+        return '<div class="b"><div class="b-note">' + fmt(b.text) + "</div></div>";
+
+      case "ul":
+        return '<div class="b"><ul class="b-ul">' +
+          b.items.map(function (t) { return "<li>" + fmt(t) + "</li>"; }).join("") +
+          "</ul></div>";
+
+      case "ol":
+        return '<div class="b"><ol class="b-ol">' +
+          b.items.map(function (t) { return "<li>" + fmt(t) + "</li>"; }).join("") +
+          "</ol></div>";
+
+      case "warn":
+        return '<div class="b"><div class="b-warn">' +
+          (b.title ? '<div class="b-warn-title">⚠️ ' + fmt(b.title) + "</div>" : "") +
+          "<ul>" + b.items.map(function (t) { return "<li>" + fmt(t) + "</li>"; }).join("") + "</ul>" +
+          "</div></div>";
+
+      case "table":
+        return '<div class="b">' + renderTable(b) + "</div>";
+
+      case "fields":
+        return '<div class="b">' + renderFields(b) + "</div>";
+
+      case "check":
+        return '<div class="b">' + renderCheck(b) + "</div>";
+
+      case "recipes":
+        return '<div class="b"><div class="b-recipes">' +
+          b.items.map(function (r) {
+            return '<details class="recipe"><summary><span>' + fmt(r.name) + "</span>" +
+              '<span class="chev">▾</span></summary>' +
+              renderFields({ rows: r.rows }) + "</details>";
+          }).join("") + "</div></div>";
+
+      default:
+        return "";
+    }
+  }
+
+  function renderTable(b) {
+    var head = b.head ? "<thead><tr>" +
+      b.head.map(function (h) { return "<th>" + esc(h) + "</th>"; }).join("") +
+      "</tr></thead>" : "";
+    var body = "<tbody>" + b.rows.map(function (row) {
+      return "<tr>" + row.map(function (cell) {
+        var cls = "";
+        if (cell === "●") { cls = ' class="c"'; }
+        else if (cell === "—") { cls = ' class="c off"'; }
+        return "<td" + cls + ">" + fmt(cell) + "</td>";
+      }).join("") + "</tr>";
+    }).join("") + "</tbody>";
+    return '<div class="b-table-wrap"><table class="b-table">' + head + body + "</table></div>" +
+      (b.note ? '<p class="b-table-note">' + fmt(b.note) + "</p>" : "");
+  }
+
+  function renderFields(b) {
+    return '<div class="b-fields">' +
+      (b.title ? '<div class="b-fields-title">' + esc(b.title) + "</div>" : "") +
+      b.rows.map(function (r) {
+        return '<div class="fld"><span class="fk">' + fmt(r[0]) + '</span><span class="fv">' + fmt(r[1]) + "</span></div>";
+      }).join("") + "</div>";
+  }
+
+  function renderCheck(b) {
+    var v = getChecks(b.key);
+    var done = b.items.filter(function (_, i) { return v[i]; }).length;
+    return '<div class="b-check" data-key="' + esc(b.key) + '">' +
+      '<div class="b-check-head"><span class="b-check-info">오늘 체크 ' + done + " / " + b.items.length +
+      ' · 매일 자동 초기화</span><button type="button" class="chk-reset">초기화</button></div>' +
+      '<div class="chk-list">' +
+      b.items.map(function (t, i) {
+        return '<button type="button" class="chk' + (v[i] ? " on" : "") + '" data-i="' + i + '">' +
+          '<span class="chk-box">✓</span><span class="chk-text">' + fmt(t) + "</span></button>";
+      }).join("") + "</div></div>";
+  }
+
+  /* ---------- 카드 ---------- */
+  function renderCard(s, opts) {
+    opts = opts || {};
+    var n = needCount(s);
+    var p = partOf(s.part);
+    var tags = "";
+    if (opts.showPart) tags += '<span class="tag part-tag">' + p.icon + " " + esc(p.label) + "</span>";
+    tags += '<span class="tag">' + esc(s.category) + "</span>";
+    tags += n > 0
+      ? '<span class="tag need-tag">' + n + "곳 입력 필요</span>"
+      : '<span class="tag ok-tag">확정</span>';
+
+    return '<details class="card" data-id="' + esc(s.id) + '">' +
+      '<summary><span class="card-main">' +
+      '<span class="card-badges">' + tags + "</span>" +
+      '<span class="card-title">' + esc(s.title) + "</span>" +
+      (s.lead ? '<span class="card-lead">' + esc(s.lead) + "</span>" : "") +
+      '</span><span class="chev">▾</span></summary>' +
+      '<div class="card-body">' + s.blocks.map(renderBlock).join("") + "</div>" +
+      "</details>";
+  }
+
+  /* ---------- 파트 화면 ---------- */
+  function renderPart() {
+    var p = partOf(state.part);
+    var all = sectionsOf(p.id);
+    var needTotal = all.reduce(function (a, s) { return a + needCount(s); }, 0);
+    var doneCount = all.filter(function (s) { return needCount(s) === 0; }).length;
+
+    var html = '<section class="part-head">' +
+      '<span class="part-eyebrow">' + p.icon + " " + esc(p.label) + "</span>" +
+      '<h1 class="part-title">' + esc(p.label === "공통" ? "공통 · 가게 매뉴얼" : p.label) + "</h1>" +
+      '<p class="part-intro">' + esc(p.intro) + "</p>" +
+      '<div class="part-stats">' +
+      '<span class="stat">카드 <b>' + all.length + "</b></span>" +
+      '<span class="stat">확정 <b>' + doneCount + "</b></span>" +
+      '<span class="stat need">입력 대기 <b>' + needTotal + "</b>곳</span>" +
+      "</div></section>";
+
+    /* 필터 칩 */
+    var cats = categoriesOf(p.id);
+    html += '<div class="chips">';
+    html += '<button class="chip' + (state.cat === "전체" && !state.needOnly ? " active" : "") +
+      '" data-cat="전체">전체 ' + all.length + "</button>";
+    cats.forEach(function (c) {
+      var cnt = all.filter(function (s) { return s.category === c; }).length;
+      html += '<button class="chip' + (state.cat === c && !state.needOnly ? " active" : "") +
+        '" data-cat="' + esc(c) + '">' + esc(c) + " " + cnt + "</button>";
+    });
+    html += '<button class="chip need-chip' + (state.needOnly ? " active" : "") +
+      '" data-need="1">❗ 입력 필요</button>';
+    html += "</div>";
+
+    var list = all.filter(function (s) {
+      if (state.needOnly) return needCount(s) > 0;
+      if (state.cat !== "전체" && s.category !== state.cat) return false;
+      return true;
+    });
+
+    if (!list.length) {
+      html += '<div class="empty"><strong>조건에 맞는 카드가 없습니다</strong>다른 분류를 눌러 보세요.</div>';
+    } else {
+      html += list.map(function (s) { return renderCard(s); }).join("");
+    }
+
+    html += '<div class="empty" style="margin-top:14px;border-style:solid">' +
+      "<strong>다른 파트 보기</strong>" + esc(otherPartWords(p.id)) + "은 아래 탭에서 열 수 있습니다.</div>";
+
+    $("#content").innerHTML = html;
+    $("#brandSub").textContent = p.icon + " " + p.label + " · " + p.intro;
+    document.documentElement.style.setProperty("--part", p.color);
+    document.documentElement.style.setProperty("--part-soft", p.soft);
+    setTabActive(p.id);
+  }
+
+  /* ---------- 검색 화면 ---------- */
+  function renderSearch() {
+    var q = state.q.trim().toLowerCase();
+    var hits = SECTIONS.filter(function (s) {
+      var hay = (s.title + " " + (s.lead || "") + " " + s.category + " " + JSON.stringify(s.blocks)).toLowerCase();
+      return hay.indexOf(q) >= 0;
+    });
+
+    var html = '<section class="part-head">' +
+      '<span class="part-eyebrow">🔍 검색</span>' +
+      '<h1 class="part-title">검색 결과 ' + hits.length + "개</h1>" +
+      '<p class="part-intro">“' + esc(state.q.trim()) + '” — 포장 · 주방 · 공통 전체에서 찾았습니다</p>' +
+      "</section>";
+
+    if (!hits.length) {
+      html += '<div class="empty"><strong>찾는 내용이 없습니다</strong>' +
+        "짧은 단어로 다시 검색해 보세요. 예: 제로, 정량, 배달팁, 원산지, 마감, 해동</div>";
+    } else {
+      MANUAL.parts.forEach(function (p) {
+        var list = hits.filter(function (s) { return s.part === p.id; });
+        if (!list.length) return;
+        html += '<section class="result-group"><h2>' + p.icon + " " + esc(p.label) + " · " + list.length + "개</h2>" +
+          list.map(function (s) { return renderCard(s, { showPart: false }); }).join("") + "</section>";
+      });
+    }
+
+    $("#content").innerHTML = html;
+    $("#brandSub").textContent = "🔍 “" + state.q.trim() + "” 검색 중";
+    document.documentElement.style.setProperty("--part", "#4B4F55");
+    document.documentElement.style.setProperty("--part-soft", "#F2F0EA");
+    setTabActive(state.part);
+  }
+
+  /* ---------- 탭 ---------- */
+  function buildTabs() {
+    var bar = $("#tabbar");
+    bar.innerHTML = MANUAL.parts.map(function (p) {
+      return '<button class="tab' + (p.id === state.part ? " active" : "") + '" data-part="' + p.id + '" ' +
+        'style="--tab-color:' + p.color + ";--tab-soft:" + p.soft + '">' +
+        '<span class="tab-ico" aria-hidden="true">' + p.icon + "</span>" +
+        "<span>" + esc(p.label) + "</span></button>";
+    }).join("");
+  }
+  function setTabActive(id) {
+    Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (b) {
+      b.classList.toggle("active", b.getAttribute("data-part") === id);
+    });
+  }
+  function setPart(id) {
+    state.part = id;
+    state.cat = "전체";
+    state.needOnly = false;
+    state.q = "";
+    var q = $("#q"); q.value = "";
+    $("#clearQ").hidden = true;
+    render();
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }
+
+  /* ---------- 이벤트 ---------- */
+  function bind() {
+    $("#tabbar").addEventListener("click", function (e) {
+      var btn = e.target.closest(".tab");
+      if (btn) setPart(btn.getAttribute("data-part"));
+    });
+
+    $("#q").addEventListener("input", function (e) {
+      state.q = e.target.value;
+      $("#clearQ").hidden = !state.q;
+      render();
+    });
+
+    $("#clearQ").addEventListener("click", function () {
+      state.q = "";
+      $("#q").value = "";
+      $("#clearQ").hidden = true;
+      $("#q").focus();
+      render();
+    });
+
+    $("#content").addEventListener("click", function (e) {
+      var chip = e.target.closest(".chip");
+      if (chip) {
+        if (chip.hasAttribute("data-need")) {
+          state.needOnly = !state.needOnly;
+          state.cat = "전체";
+        } else {
+          state.cat = chip.getAttribute("data-cat");
+          state.needOnly = false;
+        }
+        renderPart();
+        return;
+      }
+
+      var reset = e.target.closest(".chk-reset");
+      if (reset) {
+        var box = reset.closest(".b-check");
+        var key = box.getAttribute("data-key");
+        try { localStorage.removeItem(CK + key); } catch (err) {}
+        Array.prototype.forEach.call(box.querySelectorAll(".chk"), function (b) { b.classList.remove("on"); });
+        box.querySelector(".b-check-info").textContent =
+          "오늘 체크 0 / " + box.querySelectorAll(".chk").length + " · 매일 자동 초기화";
+        return;
+      }
+
+      var chk = e.target.closest(".chk");
+      if (chk) {
+        var wrap = chk.closest(".b-check");
+        var k = wrap.getAttribute("data-key");
+        var v = getChecks(k);
+        var i = chk.getAttribute("data-i");
+        if (v[i]) delete v[i]; else v[i] = true;
+        setChecks(k, v);
+        chk.classList.toggle("on", !!v[i]);
+        var n = Object.keys(v).length;
+        wrap.querySelector(".b-check-info").textContent =
+          "오늘 체크 " + n + " / " + wrap.querySelectorAll(".chk").length + " · 매일 자동 초기화";
+      }
+    });
+  }
+
+  /* ---------- 잠금 ---------- */
+  var UNLOCK = "bm.unlocked";
+  function initLock() {
+    if (!CONFIG.PIN) return;
+    $("#lockBtn").hidden = false;
+    var screen = $("#lockScreen");
+    var input = $("#pinInput");
+    var err = $("#pinErr");
+
+    function open() {
+      screen.hidden = true;
+      document.body.style.overflow = "";
+    }
+    function close() {
+      screen.hidden = false;
+      document.body.style.overflow = "hidden";
+      input.value = "";
+      setTimeout(function () { input.focus(); }, 60);
+    }
+    function tryPin() {
+      if (input.value === CONFIG.PIN) {
+        try { sessionStorage.setItem(UNLOCK, "1"); } catch (e) {}
+        err.hidden = true;
+        open();
+      } else {
+        err.hidden = false;
+        input.value = "";
+        input.focus();
+      }
+    }
+
+    $("#pinBtn").addEventListener("click", tryPin);
+    input.addEventListener("keydown", function (e) { if (e.key === "Enter") tryPin(); });
+    $("#lockBtn").addEventListener("click", function () {
+      try { sessionStorage.removeItem(UNLOCK); } catch (e) {}
+      close();
+    });
+
+    var unlocked = false;
+    try { unlocked = sessionStorage.getItem(UNLOCK) === "1"; } catch (e) {}
+    if (unlocked) open(); else close();
+  }
+
+  /* ---------- 시작 ---------- */
+  function render() {
+    if (state.q.trim()) renderSearch(); else renderPart();
+  }
+
+  function init() {
+    $("#brandTitle").textContent = CONFIG.TITLE || MANUAL.store;
+    $("#footStore").textContent = MANUAL.store;
+    $("#footVersion").textContent = MANUAL.version;
+    $("#footUpdated").textContent = MANUAL.updated;
+    buildTabs();
+    bind();
+    initLock();
+    render();
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();

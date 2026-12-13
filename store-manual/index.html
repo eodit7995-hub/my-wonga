@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#F7F6F2">
+<meta name="description" content="백년식당 · 디에스 안산 직원용 매장 매뉴얼 (읽기 전용)">
+<title>백년식당 직원 매뉴얼</title>
+
+<!-- ============================================================
+     ⚙️ 설정 — 고칠 곳은 여기 한 곳뿐입니다.   (수정: 사장님 → 포포)
+     PIN: ""      → 링크만 누르면 바로 열립니다 (지금 설정)
+     PIN: "1234"  → 입장 비밀번호 4자리를 넣어야 열립니다 (완성 후 켜기)
+     ============================================================ -->
+<script>
+  const CONFIG = {
+    PIN: "",
+    TITLE: "백년식당 직원 매뉴얼",
+    SUBTITLE: "포장 · 주방 · 공통"
+  };
+</script>
+
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- 입장 비밀번호 (CONFIG.PIN 이 비어 있으면 나오지 않음) -->
+<div class="lock" id="lockScreen" hidden>
+  <div class="lock-box">
+    <div class="lock-mark">🔒</div>
+    <h2>직원용 매뉴얼</h2>
+    <p>입장 비밀번호를 입력해 주세요.</p>
+    <input id="pinInput" type="password" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="••••">
+    <div class="lock-err" id="pinErr" hidden>비밀번호가 맞지 않습니다.</div>
+    <button class="lock-btn" id="pinBtn">들어가기</button>
+  </div>
+</div>
+
+<div class="app" id="app">
+  <header class="header">
+    <div class="header-top">
+      <div class="brand">
+        <span class="brand-mark">📘</span>
+        <div class="brand-text">
+          <h1 id="brandTitle">백년식당 직원 매뉴얼</h1>
+          <p id="brandSub">포장 · 주방 · 공통</p>
+        </div>
+      </div>
+      <button class="icon-btn" id="lockBtn" aria-label="잠그기" hidden>🔒</button>
+    </div>
+
+    <div class="searchbar">
+      <span class="search-ico" aria-hidden="true">🔍</span>
+      <input id="q" type="search" enterkeyhint="search" autocomplete="off"
+             placeholder="전체 검색 (예: 제로, 정량, 배달팁, 원산지)">
+      <button class="clear-btn" id="clearQ" aria-label="검색 지우기" hidden>✕</button>
+    </div>
+  </header>
+
+  <main id="content" class="content"></main>
+
+  <footer class="footer">
+    <p><strong id="footStore">백년식당 · 디에스 안산</strong></p>
+    <p>이 화면은 <strong>읽기 전용</strong>입니다. 직원은 내용을 고칠 수 없고, 수정은 사장님을 통해 반영됩니다.</p>
+    <p class="foot-meta"><span id="footVersion">v0.1</span> · 마지막 업데이트 <span id="footUpdated">2026-12-13</span> · 문의는 사장님께</p>
+  </footer>
+</div>
+
+<nav class="tabbar" id="tabbar" aria-label="파트 선택"></nav>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
