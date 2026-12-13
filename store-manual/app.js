@@ -51,10 +51,6 @@
     var d = new Date();
     return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
   }
-  function otherPartWords(part) {
-    return MANUAL.parts.filter(function (p) { return p.id !== part; })
-      .map(function (p) { return p.label; }).join(" · ");
-  }
 
   /* ---------- 체크리스트(이 기기에만 저장, 매뉴얼 내용은 바뀌지 않음) ---------- */
   var CK = "bm.chk.";
@@ -183,8 +179,8 @@
     var doneCount = all.filter(function (s) { return needCount(s) === 0; }).length;
 
     var html = '<section class="part-head">' +
-      '<span class="part-eyebrow">' + p.icon + " " + esc(p.label) + "</span>" +
-      '<h1 class="part-title">' + esc(p.label === "공통" ? "공통 · 가게 매뉴얼" : p.label) + "</h1>" +
+      '<h1 class="part-title"><span class="part-dot" style="background:' + p.color + '"></span>' +
+      esc(p.label === "공통" ? "공통 · 가게 매뉴얼" : p.label) + "</h1>" +
       '<p class="part-intro">' + esc(p.intro) + "</p>" +
       '<div class="part-stats">' +
       '<span class="stat">카드 <b>' + all.length + "</b></span>" +
@@ -219,7 +215,7 @@
     }
 
     html += '<div class="empty" style="margin-top:14px;border-style:solid">' +
-      "<strong>다른 파트 보기</strong>" + esc(otherPartWords(p.id)) + "은 아래 탭에서 열 수 있습니다.</div>";
+      "<strong>다른 파트</strong>아래 탭에서 바로 이동할 수 있습니다.</div>";
 
     $("#content").innerHTML = html;
     $("#brandSub").textContent = p.icon + " " + p.label + " · " + p.intro;
