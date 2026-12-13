@@ -93,11 +93,7 @@ h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
 }
 
 .brand p {
-  font-size: 11px;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: none; /* 파트 설명은 본문 제목에 이미 있어 헤더에서는 뺀다 */
 }
 
 .icon-btn {
@@ -538,7 +534,7 @@ h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
 
 .tab {
   position: relative;
-  min-height: 38px;
+  min-height: 44px;
   border: 0;
   background: transparent;
   border-radius: 10px;
