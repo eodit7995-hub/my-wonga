@@ -22,7 +22,6 @@
   --part-soft: #EAF1FE;
   --radius: 16px;
   --shadow: 0 1px 2px rgba(27, 28, 30, .05), 0 6px 18px rgba(27, 28, 30, .05);
-  --tab-h: 64px;
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -46,17 +45,17 @@ h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
 .app {
   max-width: 720px;
   margin: 0 auto;
-  padding: 0 14px calc(var(--tab-h) + 28px + env(safe-area-inset-bottom));
+  padding: 0 14px calc(28px + env(safe-area-inset-bottom));
 }
 
-/* ---------- 상단 고정 헤더 ---------- */
+/* ---------- 상단 고정 헤더 (타이틀 · 3개 탭 · 검색) ---------- */
 .header {
   position: sticky;
   top: 0;
   z-index: 30;
-  margin: 0 -14px 14px;
-  padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
-  background: rgba(247, 246, 242, .93);
+  margin: 0 -14px 12px;
+  padding: calc(8px + env(safe-area-inset-top)) 14px 8px;
+  background: rgba(247, 246, 242, .96);
   backdrop-filter: saturate(1.4) blur(10px);
   -webkit-backdrop-filter: saturate(1.4) blur(10px);
   border-bottom: 1px solid var(--line);
@@ -67,25 +66,25 @@ h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
-.brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
 
 .brand-mark {
-  width: 38px; height: 38px;
-  flex: 0 0 38px;
+  width: 28px; height: 28px;
+  flex: 0 0 28px;
   display: grid; place-items: center;
-  border-radius: 12px;
+  border-radius: 9px;
   background: #8B2318;
   color: #fff;
-  font-size: 19px;
+  font-size: 15px;
 }
 
 .brand-text { min-width: 0; }
 
 .brand h1 {
-  font-size: 17px;
+  font-size: 14.5px;
   font-weight: 800;
   letter-spacing: -.02em;
   white-space: nowrap;
@@ -94,7 +93,7 @@ h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
 }
 
 .brand p {
-  font-size: 12px;
+  font-size: 11px;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -103,11 +102,11 @@ h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
 
 .icon-btn {
   flex: 0 0 auto;
-  width: 40px; height: 40px;
+  width: 34px; height: 34px;
   border: 1px solid var(--line);
   background: var(--card);
-  border-radius: 12px;
-  font-size: 17px;
+  border-radius: 10px;
+  font-size: 15px;
   cursor: pointer;
 }
 
@@ -116,7 +115,7 @@ h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 46px;
+  height: 44px;
   padding: 0 12px;
   background: var(--card);
   border: 1.5px solid var(--line);
@@ -525,49 +524,45 @@ h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
 }
 .empty strong { display: block; color: var(--ink); font-size: 15px; margin-bottom: 6px; }
 
-/* ---------- 하단 고정 탭 ---------- */
+/* ---------- 메인 탭 (헤더 맨 위 고정) ---------- */
 .tabbar {
-  position: fixed;
-  left: 0; right: 0; bottom: 0;
-  z-index: 40;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-  padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
-  background: rgba(255, 255, 255, .96);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border-top: 1px solid var(--line);
-  box-shadow: 0 -4px 18px rgba(27, 28, 30, .06);
+  gap: 4px;
+  padding: 3px;
+  margin-bottom: 8px;
+  background: var(--card-2);
+  border: 1px solid var(--line);
+  border-radius: 13px;
 }
 
 .tab {
   position: relative;
-  min-height: 52px;
+  min-height: 38px;
   border: 0;
   background: transparent;
-  border-radius: 14px;
+  border-radius: 10px;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  color: var(--muted);
+  gap: 5px;
+  color: var(--ink-2);
   font: inherit;
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 800;
+  letter-spacing: -.01em;
+  line-height: 1.2;
+  white-space: nowrap;
   cursor: pointer;
-  padding: 6px 2px;
+  padding: 0 4px;
+  transition: background .15s ease, color .15s ease;
 }
-.tab .tab-ico { font-size: 19px; line-height: 1; }
-.tab.active { color: var(--tab-color, var(--part)); background: var(--tab-soft, var(--part-soft)); }
-.tab.active::before {
-  content: "";
-  position: absolute;
-  top: -8px;
-  width: 26px; height: 3px;
-  border-radius: 0 0 3px 3px;
+.tab .tab-ico { font-size: 15px; line-height: 1; }
+.tab.active {
+  color: #fff;
   background: var(--tab-color, var(--part));
+  box-shadow: 0 2px 6px rgba(27, 28, 30, .16);
 }
 
 /* ---------- 푸터 ---------- */
@@ -643,7 +638,7 @@ h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
   body { font-size: 15.5px; }
   .app { padding-left: 20px; padding-right: 20px; }
   .header { margin-left: -20px; margin-right: -20px; padding-left: 20px; padding-right: 20px; }
-  .tabbar { left: 50%; transform: translateX(-50%); width: 720px; border-radius: 18px 18px 0 0; }
+  .tab { font-size: 13.5px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

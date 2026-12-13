@@ -215,7 +215,7 @@
     }
 
     html += '<div class="empty" style="margin-top:14px;border-style:solid">' +
-      "<strong>다른 파트</strong>아래 탭에서 바로 이동할 수 있습니다.</div>";
+      "<strong>다른 파트</strong>화면 맨 위 탭에서 바로 이동할 수 있습니다.</div>";
 
     $("#content").innerHTML = html;
     $("#brandSub").textContent = p.icon + " " + p.label + " · " + p.intro;
@@ -261,15 +261,18 @@
   function buildTabs() {
     var bar = $("#tabbar");
     bar.innerHTML = MANUAL.parts.map(function (p) {
-      return '<button class="tab' + (p.id === state.part ? " active" : "") + '" data-part="' + p.id + '" ' +
-        'style="--tab-color:' + p.color + ";--tab-soft:" + p.soft + '">' +
+      return '<button type="button" class="tab' + (p.id === state.part ? " active" : "") + '" data-part="' + p.id + '" ' +
+        'aria-pressed="' + (p.id === state.part ? "true" : "false") + '" ' +
+        'style="--tab-color:' + p.color + '">' +
         '<span class="tab-ico" aria-hidden="true">' + p.icon + "</span>" +
         "<span>" + esc(p.label) + "</span></button>";
     }).join("");
   }
   function setTabActive(id) {
     Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (b) {
-      b.classList.toggle("active", b.getAttribute("data-part") === id);
+      var on = b.getAttribute("data-part") === id;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
     });
   }
   function setPart(id) {
