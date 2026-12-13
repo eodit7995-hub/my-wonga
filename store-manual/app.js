@@ -283,8 +283,16 @@
     state.q = "";
     var q = $("#q"); q.value = "";
     $("#clearQ").hidden = true;
+    try { history.replaceState(null, "", "#" + id); } catch (e) {}
     render();
     window.scrollTo({ top: 0, behavior: "auto" });
+  }
+
+  /* 주소 뒤 #pack / #kitchen / #common 으로 바로 그 파트를 열 수 있습니다 (직원에게 링크로 보낼 때) */
+  function partFromHash() {
+    var h = (location.hash || "").replace(/^#/, "");
+    for (var i = 0; i < MANUAL.parts.length; i++) if (MANUAL.parts[i].id === h) return h;
+    return null;
   }
 
   /* ---------- 이벤트 ---------- */
@@ -398,6 +406,8 @@
   }
 
   function init() {
+    var hp = partFromHash();
+    if (hp) state.part = hp;
     $("#brandTitle").textContent = CONFIG.TITLE || MANUAL.store;
     $("#footStore").textContent = MANUAL.store;
     $("#footVersion").textContent = MANUAL.version;
