@@ -175,18 +175,39 @@
   function renderPart() {
     var p = partOf(state.part);
     var all = sectionsOf(p.id);
+    var isEmpty = all.length === 0;
     var needTotal = all.reduce(function (a, s) { return a + needCount(s); }, 0);
     var doneCount = all.filter(function (s) { return needCount(s) === 0; }).length;
 
     var html = '<section class="part-head">' +
       '<h1 class="part-title"><span class="part-dot" style="background:' + p.color + '"></span>' +
       esc(p.label === "공통" ? "공통 · 가게 매뉴얼" : p.label) + "</h1>" +
-      '<p class="part-intro">' + esc(p.intro) + "</p>" +
-      '<div class="part-stats">' +
-      '<span class="stat">카드 <b>' + all.length + "</b></span>" +
-      '<span class="stat">확정 <b>' + doneCount + "</b></span>" +
-      '<span class="stat need">입력 대기 <b>' + needTotal + "</b>곳</span>" +
-      "</div></section>";
+      '<p class="part-intro">' + esc(p.intro) + "</p>";
+
+    /* 카드가 한 장도 없으면 통계·칩 없이 깨끗한 빈 상태만 보여 줍니다 */
+    if (!isEmpty) {
+      html += '<div class="part-stats">' +
+        '<span class="stat">카드 <b>' + all.length + "</b></span>" +
+        '<span class="stat">확정 <b>' + doneCount + "</b></span>" +
+        '<span class="stat need">입력 대기 <b>' + needTotal + "</b>곳</span>" +
+        "</div>";
+    }
+    html += "</section>";
+
+    if (isEmpty) {
+      html += '<div class="empty-state">' +
+        '<div class="empty-state-ico" aria-hidden="true">' + p.icon + "</div>" +
+        "<strong class=\"empty-state-title\">아직 등록된 매뉴얼이 없어요.</strong>" +
+        '<p class="empty-state-sub">추가할 내용을 알려주시면 이곳에 정리됩니다.</p>' +
+        "</div>";
+
+      $("#content").innerHTML = html;
+      $("#brandSub").textContent = p.icon + " " + p.label + " · " + p.intro;
+      document.documentElement.style.setProperty("--part", p.color);
+      document.documentElement.style.setProperty("--part-soft", p.soft);
+      setTabActive(p.id);
+      return;
+    }
 
     /* 필터 칩 */
     var cats = categoriesOf(p.id);
@@ -239,8 +260,11 @@
       "</section>";
 
     if (!hits.length) {
-      html += '<div class="empty"><strong>찾는 내용이 없습니다</strong>' +
-        "짧은 단어로 다시 검색해 보세요. 예: 제로, 정량, 배달팁, 원산지, 마감, 해동</div>";
+      html += SECTIONS.length === 0
+        ? '<div class="empty"><strong>아직 등록된 매뉴얼이 없어요.</strong>' +
+          "추가할 내용을 알려주시면 이곳에 정리됩니다.</div>"
+        : '<div class="empty"><strong>찾는 내용이 없습니다</strong>' +
+          "짧은 단어로 다시 검색해 보세요.</div>";
     } else {
       MANUAL.parts.forEach(function (p) {
         var list = hits.filter(function (s) { return s.part === p.id; });

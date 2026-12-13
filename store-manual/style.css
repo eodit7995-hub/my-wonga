@@ -520,6 +520,44 @@ h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
 }
 .empty strong { display: block; color: var(--ink); font-size: 15px; margin-bottom: 6px; }
 
+/* ---------- 빈 상태 (카드 0개) ---------- */
+.empty-state {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  text-align: center;
+  min-height: 320px;
+  padding: 48px 22px;
+  background: var(--card);
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+}
+
+.empty-state-ico {
+  width: 56px; height: 56px;
+  display: grid; place-items: center;
+  border-radius: 18px;
+  background: var(--part-soft);
+  font-size: 26px;
+  margin-bottom: 14px;
+}
+
+.empty-state-title {
+  display: block;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--ink);
+  letter-spacing: -.01em;
+  word-break: keep-all;
+}
+
+.empty-state-sub {
+  margin-top: 6px;
+  font-size: 13.5px;
+  color: var(--muted);
+  word-break: keep-all;
+}
+
 /* ---------- 메인 탭 (헤더 맨 위 고정) ---------- */
 .tabbar {
   display: grid;
