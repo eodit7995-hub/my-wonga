@@ -476,7 +476,7 @@ h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
 }
 .chk.on { background: var(--part-soft); border-color: var(--part); }
 .chk.on .chk-box { background: var(--part); border-color: var(--part); color: #fff; }
-.chk.on .chk-text { text-decoration: line-through; color: var(--muted); }
+.chk.on .chk-text { color: var(--muted); }
 .chk-text { flex: 1 1 auto; }
 
 /* 레시피 묶음 */
