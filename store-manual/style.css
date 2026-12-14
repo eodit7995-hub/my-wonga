@@ -788,6 +788,11 @@ mark {
   overflow-wrap: anywhere;   /* 띄어쓰기 없는 긴 값만 마지막 수단으로 줄바꿈 */
 }
 
+.tile-value--fit {           /* 긴 값(fit: true)만 한 줄에 들어가게 조금 줄임 */
+  font-size: 14px;
+  letter-spacing: 0;
+}
+
 /* 상세 내용 있음 표시 (미니멀 점 하나) */
 .tile-more {
   position: absolute;
@@ -806,6 +811,7 @@ mark {
   .tile { min-height: 118px; }
   .tile-title { font-size: 14px; }
   .tile-value { font-size: 19px; }
+  .tile-value--fit { font-size: 16px; }
 }
 @media (min-width: 1100px) {
   .tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); }

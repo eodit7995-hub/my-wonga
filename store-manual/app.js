@@ -179,7 +179,7 @@
       '<span class="tile-code" aria-label="식별 번호 ' + esc(code) + '">' + esc(code) + "</span>" +
       dot +
       '<span class="tile-title">' + esc(s.title) + "</span>" +
-      (s.lead ? '<span class="tile-value">' + fmt(s.lead) + "</span>" : "");
+      (s.lead ? '<span class="tile-value' + (s.fit ? " tile-value--fit" : "") + '">' + fmt(s.lead) + "</span>" : "");
 
     if (!hasBody) {
       return '<div class="tile tile-static" data-id="' + esc(s.id) + '">' + inner + "</div>";
@@ -271,7 +271,7 @@
     var hits = SECTIONS.filter(function (s) {
       var code = codeOf(s).toLowerCase();
       var hay = (code + " " + s.title + " " + (s.lead || "") + " " + s.category + " " +
-        JSON.stringify(s.blocks)).toLowerCase();
+        (s.keywords || []).join(" ") + " " + JSON.stringify(s.blocks)).toLowerCase();
       return hay.indexOf(q) >= 0 || code.indexOf(qCode) >= 0;
     });
 
