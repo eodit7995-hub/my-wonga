@@ -15,7 +15,7 @@
 
   var PLACEHOLDER = "확인·입력 필요";
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
-  var state = { part: "pack", q: "", cat: "전체", needOnly: false };
+  var state = { part: "pack", q: "" };
 
   /* ---------- 유틸 ---------- */
   function esc(s) {
@@ -227,24 +227,12 @@
     var p = partOf(state.part);
     var all = sectionsOf(p.id);
     var isEmpty = all.length === 0;
-    var needTotal = all.reduce(function (a, s) { return a + needCount(s); }, 0);
-    var doneCount = all.filter(function (s) { return needCount(s) === 0; }).length;
 
+    /* 파트 머리: 제목만 (부제·통계 배지·필터 칩 없음) */
     var html = '<section class="part-head">' +
       '<h1 class="part-title"><span class="part-no" style="background:' + p.color + '" aria-label="탭 번호 ' +
       partNo(p.id) + '">' + partNo(p.id) + "</span>" +
-      esc(p.label) + "</h1>" +
-      '<p class="part-intro">' + esc(p.intro) + "</p>";
-
-    /* 카드가 한 장도 없으면 통계·칩 없이 깨끗한 빈 상태만 보여 줍니다 */
-    if (!isEmpty) {
-      html += '<div class="part-stats">' +
-        '<span class="stat">카드 <b>' + all.length + "</b></span>" +
-        '<span class="stat">확정 <b>' + doneCount + "</b></span>" +
-        '<span class="stat need">입력 대기 <b>' + needTotal + "</b>곳</span>" +
-        "</div>";
-    }
-    html += "</section>";
+      esc(p.label) + "</h1></section>";
 
     if (isEmpty) {
       html += '<div class="empty-state">' +
@@ -257,41 +245,18 @@
         "</div>";
 
       $("#content").innerHTML = html;
-      $("#brandSub").textContent = p.icon + " " + p.label + " · " + p.intro;
+      $("#brandSub").textContent = p.icon + " " + p.label;
       document.documentElement.style.setProperty("--part", p.color);
       document.documentElement.style.setProperty("--part-soft", p.soft);
       setTabActive(p.id);
       return;
     }
 
-    /* 필터 칩 */
-    var cats = categoriesOf(p.id);
-    html += '<div class="chips">';
-    html += '<button class="chip' + (state.cat === "전체" && !state.needOnly ? " active" : "") +
-      '" data-cat="전체">전체 ' + all.length + "</button>";
-    cats.forEach(function (c) {
-      var cnt = all.filter(function (s) { return s.category === c; }).length;
-      html += '<button class="chip' + (state.cat === c && !state.needOnly ? " active" : "") +
-        '" data-cat="' + esc(c) + '">' + esc(c) + " " + cnt + "</button>";
-    });
-    html += '<button class="chip need-chip' + (state.needOnly ? " active" : "") +
-      '" data-need="1">❗ 입력 필요</button>';
-    html += "</div>";
-
-    var list = all.filter(function (s) {
-      if (state.needOnly) return needCount(s) > 0;
-      if (state.cat !== "전체" && s.category !== state.cat) return false;
-      return true;
-    });
-
-    if (!list.length) {
-      html += '<div class="empty"><strong>조건에 맞는 카드가 없습니다</strong>다른 분류를 눌러 보세요.</div>';
-    } else {
-      html += '<div class="tiles">' + list.map(renderTile).join("") + "</div>";
-    }
+    /* 타일 박스 그리드 */
+    html += '<div class="tiles">' + all.map(renderTile).join("") + "</div>";
 
     $("#content").innerHTML = html;
-    $("#brandSub").textContent = p.icon + " " + p.label + " · " + p.intro;
+    $("#brandSub").textContent = p.icon + " " + p.label;
     document.documentElement.style.setProperty("--part", p.color);
     document.documentElement.style.setProperty("--part-soft", p.soft);
     setTabActive(p.id);
@@ -364,8 +329,6 @@
   }
   function setPart(id) {
     state.part = id;
-    state.cat = "전체";
-    state.needOnly = false;
     state.q = "";
     var q = $("#q"); q.value = "";
     $("#clearQ").hidden = true;
@@ -439,19 +402,6 @@
         for (var j = 0; j < SECTIONS.length; j++) {
           if (SECTIONS[j].id === id) { lastTile = tile; openSheet(SECTIONS[j]); break; }
         }
-        return;
-      }
-
-      var chip = e.target.closest(".chip");
-      if (chip) {
-        if (chip.hasAttribute("data-need")) {
-          state.needOnly = !state.needOnly;
-          state.cat = "전체";
-        } else {
-          state.cat = chip.getAttribute("data-cat");
-          state.needOnly = false;
-        }
-        renderPart();
         return;
       }
 

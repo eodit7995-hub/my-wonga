@@ -189,65 +189,12 @@ h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
   letter-spacing: 0;
 }
 
+/* 부제(.part-intro)는 검색 결과 화면에서만 씀 */
 .part-intro {
   font-size: 13px;
   color: var(--muted);
   margin-top: 2px;
 }
-
-.part-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 10px;
-  font-size: 12px;
-}
-
-.stat {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 9px;
-  border-radius: 8px;
-  background: var(--card);
-  border: 1px solid var(--line);
-  color: var(--ink-2);
-  font-weight: 600;
-}
-.stat b { font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
-.stat.need { background: var(--need-bg); border-color: var(--need-bd); color: var(--need-tx); }
-.stat.need b { color: var(--need-tx); }
-
-/* ---------- 필터 칩 ---------- */
-.chips {
-  display: flex;
-  gap: 7px;
-  overflow-x: auto;
-  padding: 2px 2px 12px;
-  scrollbar-width: none;
-}
-.chips::-webkit-scrollbar { display: none; }
-
-.chip {
-  flex: 0 0 auto;
-  min-height: 36px;
-  padding: 0 13px;
-  border: 1px solid var(--line);
-  background: var(--card);
-  color: var(--ink-2);
-  border-radius: 999px;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.chip.active {
-  background: var(--part);
-  border-color: var(--part);
-  color: #fff;
-}
-.chip.need-chip.active { background: var(--need-tx); border-color: var(--need-tx); }
 
 /* ---------- 카드(아코디언) ---------- */
 .card {
