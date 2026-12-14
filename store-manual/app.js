@@ -1,5 +1,5 @@
 /* =========================================================
-   백년식당 직원 매뉴얼 — 앱 로직 (읽기 전용)
+   우리 가게 매뉴얼 (백년식당 · 디에스 안산) — 앱 로직 (읽기 전용)
    CONFIG 는 index.html 상단에 있습니다.
    ========================================================= */
 
@@ -461,7 +461,7 @@
   function init() {
     var hp = partFromHash();
     if (hp) state.part = hp;
-    $("#brandTitle").textContent = CONFIG.TITLE || MANUAL.store;
+    $("#brandTitle").textContent = CONFIG.TITLE || MANUAL.title || MANUAL.store;
     buildTabs();
     bind();
     initLock();
