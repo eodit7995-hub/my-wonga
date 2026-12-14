@@ -47,6 +47,20 @@
     return out;
   }
   function pad(n) { return String(n).padStart(2, "0"); }
+
+  /* ---------- 식별 번호 (탭 번호-항목 순번, 예: 1-1 / 2-3 / 3-1) ----------
+     카드에 code 가 적혀 있으면 그 값을, 없으면 탭 순서와 그 탭 안의 순번으로 붙입니다.
+     사장님이 "1-1 수정해줘" 처럼 부를 수 있게 하는 번호입니다. */
+  function partIndex(partId) {
+    for (var i = 0; i < MANUAL.parts.length; i++) if (MANUAL.parts[i].id === partId) return i;
+    return 0;
+  }
+  function partNo(partId) { return String(partIndex(partId) + 1); }
+  function codeOf(s) {
+    if (s.code) return String(s.code);
+    var seq = sectionsOf(s.part).indexOf(s) + 1;
+    return partNo(s.part) + "-" + seq;
+  }
   function today() {
     var d = new Date();
     return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
@@ -154,7 +168,8 @@
     opts = opts || {};
     var n = needCount(s);
     var p = partOf(s.part);
-    var tags = "";
+    var code = codeOf(s);
+    var tags = '<span class="code-badge" aria-label="식별 번호 ' + esc(code) + '">' + esc(code) + "</span>";
     if (opts.showPart) tags += '<span class="tag part-tag">' + p.icon + " " + esc(p.label) + "</span>";
     tags += '<span class="tag">' + esc(s.category) + "</span>";
     tags += n > 0
@@ -180,7 +195,8 @@
     var doneCount = all.filter(function (s) { return needCount(s) === 0; }).length;
 
     var html = '<section class="part-head">' +
-      '<h1 class="part-title"><span class="part-dot" style="background:' + p.color + '"></span>' +
+      '<h1 class="part-title"><span class="part-no" style="background:' + p.color + '" aria-label="탭 번호 ' +
+      partNo(p.id) + '">' + partNo(p.id) + "</span>" +
       esc(p.label === "공통" ? "공통 · 가게 매뉴얼" : p.label) + "</h1>" +
       '<p class="part-intro">' + esc(p.intro) + "</p>";
 
@@ -199,6 +215,9 @@
         '<div class="empty-state-ico" aria-hidden="true">' + p.icon + "</div>" +
         "<strong class=\"empty-state-title\">아직 등록된 매뉴얼이 없어요.</strong>" +
         '<p class="empty-state-sub">추가할 내용을 알려주시면 이곳에 정리됩니다.</p>' +
+        '<p class="empty-state-hint">항목을 추가하면 <b>' + partNo(p.id) + "-1</b>, <b>" +
+        partNo(p.id) + "-2</b>처럼 번호가 자동으로 붙습니다.<br>수정은 “<b>" +
+        partNo(p.id) + '-1 수정해줘</b>”처럼 번호로 말씀해 주세요.</p>' +
         "</div>";
 
       $("#content").innerHTML = html;
@@ -248,9 +267,20 @@
   /* ---------- 검색 화면 ---------- */
   function renderSearch() {
     var q = state.q.trim().toLowerCase();
+    var qCode = q.replace(/\s+/g, "");          /* 1-1 / 1–1 / 1 - 1 로 쳐도 찾아지게 */
     var hits = SECTIONS.filter(function (s) {
-      var hay = (s.title + " " + (s.lead || "") + " " + s.category + " " + JSON.stringify(s.blocks)).toLowerCase();
-      return hay.indexOf(q) >= 0;
+      var code = codeOf(s).toLowerCase();
+      var hay = (code + " " + s.title + " " + (s.lead || "") + " " + s.category + " " +
+        JSON.stringify(s.blocks)).toLowerCase();
+      return hay.indexOf(q) >= 0 || code.indexOf(qCode) >= 0;
+    });
+
+    /* 번호로 찾은 카드는 맨 위로 */
+    hits.sort(function (a, b) {
+      var ca = codeOf(a).toLowerCase(), cb = codeOf(b).toLowerCase();
+      var ra = ca === qCode ? 0 : ca.indexOf(qCode) === 0 ? 1 : 2;
+      var rb = cb === qCode ? 0 : cb.indexOf(qCode) === 0 ? 1 : 2;
+      return ra - rb;
     });
 
     var html = '<section class="part-head">' +
