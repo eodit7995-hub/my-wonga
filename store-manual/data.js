@@ -50,5 +50,50 @@ const MANUAL = {
   ]
 };
 
-/* 3개 파트 모두 비어 있습니다. 새 카드는 이 배열에 추가하세요. */
-const SECTIONS = [];
+const SECTIONS = [
+
+  /* ---------- 공통 (3) ---------- */
+  {
+    id: "common-toilet",
+    part: "common",
+    code: "3-1",
+    category: "매장 시설",
+    title: "화장실 비밀번호",
+    lead: "손님 안내 및 직원 이용",
+    blocks: [
+      {
+        t: "fields",
+        title: "화장실 이용 정보",
+        rows: [
+          ["비밀번호", "2580*"]
+        ]
+      },
+      {
+        t: "note",
+        text: "손님이 화장실 문의 시 '2580에 별표(*)'로 친절히 안내해 주세요."
+      }
+    ]
+  },
+  {
+    id: "common-front-right-door",
+    part: "common",
+    code: "3-2",
+    category: "매장 시설",
+    title: "전면 오른쪽 문 비밀번호",
+    lead: "출입문 비밀번호 안내",
+    blocks: [
+      {
+        t: "fields",
+        title: "출입문 정보",
+        rows: [
+          ["비밀번호", "6548*"]
+        ]
+      },
+      {
+        t: "note",
+        text: "매장 전면 오른쪽 출입문 비밀번호는 '6548에 별표(*)'입니다."
+      }
+    ]
+  }
+
+];
