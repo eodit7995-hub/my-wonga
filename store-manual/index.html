@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#F7F6F2">
+<meta name="theme-color" content="#FFFFFF">
 <meta name="description" content="우리 가게 매뉴얼 — 백년식당 · 디에스 안산 직원용 (읽기 전용)">
 <title>우리 가게 매뉴얼</title>
 
@@ -20,7 +20,7 @@
   };
 </script>
 
-<link rel="stylesheet" href="style.css?v=20261214t">
+<link rel="stylesheet" href="style.css?v=20261214u">
 </head>
 <body>
 
@@ -55,7 +55,7 @@
     <div class="searchbar">
       <span class="search-ico" aria-hidden="true">🔍</span>
       <input id="q" type="search" enterkeyhint="search" autocomplete="off"
-             placeholder="전체 검색 (예: 1-1, 제로, 정량, 원산지)">
+             placeholder="전체 검색 (예: 1-1, 온장고, 와이파이)">
       <button class="clear-btn" id="clearQ" aria-label="검색 지우기" hidden>✕</button>
     </div>
   </header>
@@ -63,25 +63,7 @@
   <main id="content" class="content"></main>
 </div>
 
-<!-- 타일을 누르면 올라오는 상세 팝업 (blocks 가 있는 항목만) -->
-<div class="sheet-wrap" id="sheet" hidden>
-  <div class="sheet-backdrop" data-close="1"></div>
-  <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
-    <div class="sheet-grab" aria-hidden="true"></div>
-    <header class="sheet-head">
-      <button class="sheet-x" id="sheetClose" type="button" data-close="1" aria-label="닫기">✕</button>
-      <div class="sheet-tags">
-        <span class="code-badge" id="sheetCode">3-1</span>
-        <span class="tag" id="sheetCat">분류</span>
-      </div>
-      <h2 class="sheet-title" id="sheetTitle"></h2>
-      <p class="sheet-lead" id="sheetLead"></p>
-    </header>
-    <div class="sheet-body" id="sheetBody"></div>
-  </section>
-</div>
-
-<script src="data.js?v=20261214t"></script>
-<script src="app.js?v=20261214t"></script>
+<script src="data.js?v=20261214u"></script>
+<script src="app.js?v=20261214u"></script>
 </body>
 </html>
