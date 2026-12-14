@@ -410,6 +410,18 @@
       if (handleChecks(e)) return;
     });
 
+    /* 주소 뒤 해시(#pack/#kitchen/#common)가 바뀌면 그 탭으로 — 같은 문서에서 링크·뒤로가기로 이동할 때 */
+    window.addEventListener("hashchange", function () {
+      var h = partFromHash();
+      if (!h || h === state.part) return;
+      state.part = h;
+      state.q = "";
+      var q = $("#q"); if (q) q.value = "";
+      var clear = $("#clearQ"); if (clear) clear.hidden = true;
+      render();
+      window.scrollTo({ top: 0, behavior: "auto" });
+    });
+
     /* 상세 팝업: 닫기 버튼·배경 터치·ESC 로 닫기 */
     $("#sheet").addEventListener("click", function (e) {
       if (e.target.closest("[data-close]")) closeSheet();
