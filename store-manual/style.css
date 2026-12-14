@@ -273,6 +273,10 @@ h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
 
 .card-main { flex: 1 1 auto; min-width: 0; }
 
+/* 본문 없는 단답 카드 (화살표·펼침 없음) */
+.card-static { cursor: default; }
+.card-main-static { display: block; padding: 14px; }
+
 .card-badges {
   display: flex;
   flex-wrap: wrap;

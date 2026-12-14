@@ -176,12 +176,20 @@
       ? '<span class="tag need-tag">' + n + "곳 입력 필요</span>"
       : '<span class="tag ok-tag">확정</span>';
 
-    return '<details class="card" data-id="' + esc(s.id) + '">' +
-      '<summary><span class="card-main">' +
+    var head =
       '<span class="card-badges">' + tags + "</span>" +
       '<span class="card-title">' + esc(s.title) + "</span>" +
-      (s.lead ? '<span class="card-lead">' + esc(s.lead) + "</span>" : "") +
-      '</span><span class="chev">▾</span></summary>' +
+      (s.lead ? '<span class="card-lead">' + esc(s.lead) + "</span>" : "");
+
+    /* 본문(blocks)이 없는 단답 카드: 화살표·펼침 없이 값만 바로 보이는 정적 카드 */
+    if (!s.blocks || s.blocks.length === 0) {
+      return '<div class="card card-static" data-id="' + esc(s.id) + '">' +
+        '<div class="card-main card-main-static">' + head + "</div></div>";
+    }
+
+    return '<details class="card" data-id="' + esc(s.id) + '">' +
+      '<summary><span class="card-main">' + head + "</span>" +
+      '<span class="chev">▾</span></summary>' +
       '<div class="card-body">' + s.blocks.map(renderBlock).join("") + "</div>" +
       "</details>";
   }

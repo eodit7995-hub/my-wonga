@@ -60,9 +60,7 @@ const SECTIONS = [
     category: "매장 시설",
     title: "화장실 비밀번호",
     lead: "2580*",
-    blocks: [
-      { t: "fields", title: "비밀번호", rows: [["비밀번호", "2580*"]] }
-    ]
+    blocks: []
   },
   {
     id: "common-front-right-door",
@@ -71,9 +69,7 @@ const SECTIONS = [
     category: "매장 시설",
     title: "전면 오른쪽 문 비밀번호",
     lead: "6548*",
-    blocks: [
-      { t: "fields", title: "비밀번호", rows: [["비밀번호", "6548*"]] }
-    ]
+    blocks: []
   }
 
 ];
