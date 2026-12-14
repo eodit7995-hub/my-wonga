@@ -462,9 +462,6 @@
     var hp = partFromHash();
     if (hp) state.part = hp;
     $("#brandTitle").textContent = CONFIG.TITLE || MANUAL.store;
-    $("#footStore").textContent = MANUAL.store;
-    $("#footVersion").textContent = MANUAL.version;
-    $("#footUpdated").textContent = MANUAL.updated;
     buildTabs();
     bind();
     initLock();
