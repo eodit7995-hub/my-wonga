@@ -20,7 +20,7 @@
   };
 </script>
 
-<link rel="stylesheet" href="style.css?v=20261214h">
+<link rel="stylesheet" href="style.css?v=20261214i">
 </head>
 <body>
 
@@ -63,7 +63,26 @@
   <main id="content" class="content"></main>
 </div>
 
-<script src="data.js?v=20261214h"></script>
-<script src="app.js?v=20261214h"></script>
+<!-- 타일을 누르면 올라오는 상세 팝업 (blocks 가 있는 항목만) -->
+<div class="sheet-wrap" id="sheet" hidden>
+  <div class="sheet-backdrop" data-close="1"></div>
+  <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <header class="sheet-head">
+      <button class="sheet-x" id="sheetClose" type="button" data-close="1" aria-label="닫기">✕</button>
+      <div class="sheet-tags">
+        <span class="code-badge" id="sheetCode">3-1</span>
+        <span class="tag" id="sheetCat">분류</span>
+        <span class="tag ok-tag" id="sheetMeta">확정</span>
+      </div>
+      <h2 class="sheet-title" id="sheetTitle"></h2>
+      <p class="sheet-lead" id="sheetLead"></p>
+    </header>
+    <div class="sheet-body" id="sheetBody"></div>
+  </section>
+</div>
+
+<script src="data.js?v=20261214i"></script>
+<script src="app.js?v=20261214i"></script>
 </body>
 </html>

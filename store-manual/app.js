@@ -163,35 +163,60 @@
       }).join("") + "</div></div>";
   }
 
-  /* ---------- 카드 ---------- */
-  function renderCard(s, opts) {
-    opts = opts || {};
-    var n = needCount(s);
-    var p = partOf(s.part);
+  /* ---------- 타일 (3열 바둑판) ----------
+     blocks 가 있는 항목은 단추 타일(누르면 상세 팝업), 없는 단답 항목은 값만 보이는 정적 타일. */
+  function renderTile(s) {
     var code = codeOf(s);
-    var tags = '<span class="code-badge" aria-label="식별 번호 ' + esc(code) + '">' + esc(code) + "</span>";
-    if (opts.showPart) tags += '<span class="tag part-tag">' + p.icon + " " + esc(p.label) + "</span>";
-    tags += '<span class="tag">' + esc(s.category) + "</span>";
-    tags += n > 0
-      ? '<span class="tag need-tag">' + n + "곳 입력 필요</span>"
-      : '<span class="tag ok-tag">확정</span>';
+    var hasBody = !!(s.blocks && s.blocks.length);
+    var n = needCount(s);
+    var dot = hasBody || n > 0
+      ? '<span class="tile-more' + (n > 0 && !hasBody ? " need" : "") + '" aria-hidden="true"></span>'
+      : "";
+    var inner =
+      '<span class="tile-code" aria-label="식별 번호 ' + esc(code) + '">' + esc(code) + "</span>" +
+      dot +
+      '<span class="tile-title">' + esc(s.title) + "</span>" +
+      (s.lead ? '<span class="tile-value">' + fmt(s.lead) + "</span>" : "");
 
-    var head =
-      '<span class="card-badges">' + tags + "</span>" +
-      '<span class="card-title">' + esc(s.title) + "</span>" +
-      (s.lead ? '<span class="card-lead">' + esc(s.lead) + "</span>" : "");
-
-    /* 본문(blocks)이 없는 단답 카드: 화살표·펼침 없이 값만 바로 보이는 정적 카드 */
-    if (!s.blocks || s.blocks.length === 0) {
-      return '<div class="card card-static" data-id="' + esc(s.id) + '">' +
-        '<div class="card-main card-main-static">' + head + "</div></div>";
+    if (!hasBody) {
+      return '<div class="tile tile-static" data-id="' + esc(s.id) + '">' + inner + "</div>";
     }
 
-    return '<details class="card" data-id="' + esc(s.id) + '">' +
-      '<summary><span class="card-main">' + head + "</span>" +
-      '<span class="chev">▾</span></summary>' +
-      '<div class="card-body">' + s.blocks.map(renderBlock).join("") + "</div>" +
-      "</details>";
+    return '<button type="button" class="tile tile-btn" data-id="' + esc(s.id) + '" ' +
+      'aria-haspopup="dialog" aria-label="' + esc(code + " " + s.title + " 상세 보기") + '">' +
+      inner + "</button>";
+  }
+
+  /* ---------- 상세 팝업 (바텀시트/모달) ---------- */
+  var lastTile = null;
+  function sheetEl() { return $("#sheet"); }
+
+  function openSheet(s) {
+    var p = partOf(s.part);
+    var n = needCount(s);
+    var el = sheetEl();
+    el.style.setProperty("--part", p.color);
+    el.style.setProperty("--part-soft", p.soft);
+    $("#sheetCode").textContent = codeOf(s);
+    $("#sheetCat").textContent = s.category;
+    $("#sheetMeta").textContent = n > 0 ? n + "곳 입력 필요" : "확정";
+    $("#sheetMeta").className = "tag " + (n > 0 ? "need-tag" : "ok-tag");
+    $("#sheetTitle").textContent = s.title;
+    $("#sheetLead").textContent = s.lead || "";
+    $("#sheetLead").hidden = !s.lead;
+    $("#sheetBody").innerHTML = (s.blocks || []).map(renderBlock).join("");
+    el.hidden = false;
+    document.body.style.overflow = "hidden";
+    $("#sheetBody").scrollTop = 0;
+    $("#sheetClose").focus();
+  }
+
+  function closeSheet() {
+    var el = sheetEl();
+    if (el.hidden) return;
+    el.hidden = true;
+    document.body.style.overflow = "";
+    if (lastTile && document.body.contains(lastTile)) lastTile.focus();
   }
 
   /* ---------- 파트 화면 ---------- */
@@ -259,11 +284,8 @@
     if (!list.length) {
       html += '<div class="empty"><strong>조건에 맞는 카드가 없습니다</strong>다른 분류를 눌러 보세요.</div>';
     } else {
-      html += list.map(function (s) { return renderCard(s); }).join("");
+      html += '<div class="tiles">' + list.map(renderTile).join("") + "</div>";
     }
-
-    html += '<div class="empty" style="margin-top:14px;border-style:solid">' +
-      "<strong>다른 파트</strong>화면 맨 위 탭에서 바로 이동할 수 있습니다.</div>";
 
     $("#content").innerHTML = html;
     $("#brandSub").textContent = p.icon + " " + p.label + " · " + p.intro;
@@ -308,7 +330,7 @@
         var list = hits.filter(function (s) { return s.part === p.id; });
         if (!list.length) return;
         html += '<section class="result-group"><h2>' + p.icon + " " + esc(p.label) + " · " + list.length + "개</h2>" +
-          list.map(function (s) { return renderCard(s, { showPart: false }); }).join("") + "</section>";
+          '<div class="tiles">' + list.map(renderTile).join("") + "</div></section>";
       });
     }
 
@@ -377,7 +399,46 @@
       render();
     });
 
+    /* 체크리스트 동작 — 본문(#content)과 팝업(#sheetBody) 양쪽에서 둘 다 사용 */
+    function handleChecks(e) {
+      var reset = e.target.closest(".chk-reset");
+      if (reset) {
+        var box = reset.closest(".b-check");
+        var key = box.getAttribute("data-key");
+        try { localStorage.removeItem(CK + key); } catch (err) {}
+        Array.prototype.forEach.call(box.querySelectorAll(".chk"), function (b) { b.classList.remove("on"); });
+        box.querySelector(".b-check-info").textContent =
+          "오늘 체크 0 / " + box.querySelectorAll(".chk").length + " · 매일 자동 초기화";
+        return true;
+      }
+
+      var chk = e.target.closest(".chk");
+      if (chk) {
+        var wrap = chk.closest(".b-check");
+        var k = wrap.getAttribute("data-key");
+        var v = getChecks(k);
+        var i = chk.getAttribute("data-i");
+        if (v[i]) delete v[i]; else v[i] = true;
+        setChecks(k, v);
+        chk.classList.toggle("on", !!v[i]);
+        var cnt = Object.keys(v).length;
+        wrap.querySelector(".b-check-info").textContent =
+          "오늘 체크 " + cnt + " / " + wrap.querySelectorAll(".chk").length + " · 매일 자동 초기화";
+        return true;
+      }
+      return false;
+    }
+
     $("#content").addEventListener("click", function (e) {
+      var tile = e.target.closest(".tile-btn");
+      if (tile) {
+        var id = tile.getAttribute("data-id");
+        for (var j = 0; j < SECTIONS.length; j++) {
+          if (SECTIONS[j].id === id) { lastTile = tile; openSheet(SECTIONS[j]); break; }
+        }
+        return;
+      }
+
       var chip = e.target.closest(".chip");
       if (chip) {
         if (chip.hasAttribute("data-need")) {
@@ -391,30 +452,16 @@
         return;
       }
 
-      var reset = e.target.closest(".chk-reset");
-      if (reset) {
-        var box = reset.closest(".b-check");
-        var key = box.getAttribute("data-key");
-        try { localStorage.removeItem(CK + key); } catch (err) {}
-        Array.prototype.forEach.call(box.querySelectorAll(".chk"), function (b) { b.classList.remove("on"); });
-        box.querySelector(".b-check-info").textContent =
-          "오늘 체크 0 / " + box.querySelectorAll(".chk").length + " · 매일 자동 초기화";
-        return;
-      }
+      if (handleChecks(e)) return;
+    });
 
-      var chk = e.target.closest(".chk");
-      if (chk) {
-        var wrap = chk.closest(".b-check");
-        var k = wrap.getAttribute("data-key");
-        var v = getChecks(k);
-        var i = chk.getAttribute("data-i");
-        if (v[i]) delete v[i]; else v[i] = true;
-        setChecks(k, v);
-        chk.classList.toggle("on", !!v[i]);
-        var n = Object.keys(v).length;
-        wrap.querySelector(".b-check-info").textContent =
-          "오늘 체크 " + n + " / " + wrap.querySelectorAll(".chk").length + " · 매일 자동 초기화";
-      }
+    /* 상세 팝업: 닫기 버튼·배경 터치·ESC 로 닫기 */
+    $("#sheet").addEventListener("click", function (e) {
+      if (e.target.closest("[data-close]")) closeSheet();
+    });
+    $("#sheetBody").addEventListener("click", handleChecks);
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" || e.key === "Esc") closeSheet();
     });
   }
 
