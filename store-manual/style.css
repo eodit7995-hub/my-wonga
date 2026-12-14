@@ -324,9 +324,12 @@ h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
 
 .card-lead {
   display: block;
-  font-size: 12.5px;
-  color: var(--muted);
-  margin-top: 2px;
+  font-size: 15.5px;
+  font-weight: 800;
+  color: var(--part);
+  margin-top: 3px;
+  letter-spacing: .05em;
+  font-variant-numeric: tabular-nums;
   word-break: keep-all;
 }
 
@@ -422,14 +425,32 @@ h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
 }
 .fld {
   display: flex;
-  gap: 10px;
-  padding: 10px 12px;
+  align-items: baseline;
+  gap: 12px;
+  padding: 13px 14px;
   border-bottom: 1px solid #EFEDE7;
   font-size: 13.5px;
 }
 .fld:last-child { border-bottom: 0; }
-.fld .fk { flex: 0 0 40%; color: var(--ink-2); font-weight: 700; word-break: keep-all; }
-.fld .fv { flex: 1 1 auto; min-width: 0; word-break: keep-all; }
+.fld .fk {
+  flex: 0 0 30%;
+  color: var(--muted);
+  font-weight: 700;
+  font-size: 12.5px;
+  letter-spacing: .01em;
+  word-break: keep-all;
+}
+.fld .fv {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 21px;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: .06em;
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+}
 .fld .fv .need { display: inline-block; }
 
 /* 입력 필요 배지 */
@@ -524,6 +545,8 @@ h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
 .recipe[open] > summary { border-bottom: 1px solid var(--line); }
 .recipe .b-fields { border: 0; background: transparent; }
 .recipe .fld { padding: 9px 12px; }
+.recipe .fld .fk { flex-basis: 40%; color: var(--ink-2); font-size: 13.5px; }
+.recipe .fld .fv { font-size: 13.5px; font-weight: 600; letter-spacing: 0; }
 
 /* 검색 결과 묶음 */
 .result-group { margin-bottom: 16px; }
