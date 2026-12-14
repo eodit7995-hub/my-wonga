@@ -196,14 +196,11 @@
 
   function openSheet(s) {
     var p = partOf(s.part);
-    var n = needCount(s);
     var el = sheetEl();
     el.style.setProperty("--part", p.color);
     el.style.setProperty("--part-soft", p.soft);
     $("#sheetCode").textContent = codeOf(s);
     $("#sheetCat").textContent = s.category;
-    $("#sheetMeta").textContent = n > 0 ? n + "곳 입력 필요" : "확정";
-    $("#sheetMeta").className = "tag " + (n > 0 ? "need-tag" : "ok-tag");
     $("#sheetTitle").textContent = s.title;
     $("#sheetLead").textContent = s.lead || "";
     $("#sheetLead").hidden = !s.lead;

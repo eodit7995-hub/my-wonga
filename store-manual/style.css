@@ -272,8 +272,6 @@ mark {
 }
 
 .tag.part-tag { background: var(--part-soft); color: var(--part); }
-.tag.need-tag { background: var(--need-bg); color: var(--need-tx); border: 1px solid var(--need-bd); }
-.tag.ok-tag { background: var(--ok-bg); color: var(--ok-tx); }
 
 .card-title {
   display: block;
