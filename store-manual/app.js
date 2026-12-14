@@ -197,7 +197,7 @@
     var html = '<section class="part-head">' +
       '<h1 class="part-title"><span class="part-no" style="background:' + p.color + '" aria-label="탭 번호 ' +
       partNo(p.id) + '">' + partNo(p.id) + "</span>" +
-      esc(p.label === "공통" ? "공통 · 가게 매뉴얼" : p.label) + "</h1>" +
+      esc(p.label) + "</h1>" +
       '<p class="part-intro">' + esc(p.intro) + "</p>";
 
     /* 카드가 한 장도 없으면 통계·칩 없이 깨끗한 빈 상태만 보여 줍니다 */
