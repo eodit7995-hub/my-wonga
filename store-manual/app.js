@@ -105,7 +105,9 @@
           "</div></div>";
 
       case "table":
-        return '<div class="b">' + renderTable(b) + "</div>";
+        return '<div class="b' + (b.title ? " b-sec" : "") + '">' +
+          (b.title ? '<div class="b-table-title">' + fmt(b.title) + "</div>" : "") +
+          renderTable(b) + "</div>";
 
       case "fields":
         return '<div class="b">' + renderFields(b) + "</div>";

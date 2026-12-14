@@ -387,6 +387,29 @@ h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
 .b-warn li { margin: 4px 0; }
 
 /* 표 */
+/* 소제목이 붙은 표 묶음: 표 사이를 넉넉히 띄워 구분 */
+.b-sec { margin-top: 22px; }
+.b-sec:first-child { margin-top: 12px; }
+.b-table-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--ink);
+  letter-spacing: -.01em;
+  word-break: keep-all;
+}
+.b-table-title::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 3px;
+  height: 13px;
+  border-radius: 2px;
+  background: var(--part);
+}
+
 .b-table-wrap {
   border: 1px solid var(--line);
   border-radius: 12px;
