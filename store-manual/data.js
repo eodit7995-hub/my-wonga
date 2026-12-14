@@ -41,9 +41,9 @@ const MANUAL = {
   version: "v0.3",
   updated: "2026-12-14",
   parts: [
-    { id: "pack",    label: "포장 파트", icon: "📦", color: "#2563EB", soft: "#EAF1FE",
+    { id: "pack",    label: "포장", icon: "📦", color: "#2563EB", soft: "#EAF1FE",
       intro: "용기 규격 · 기본 구성 · 포장 체크" },
-    { id: "kitchen", label: "주방 파트", icon: "🍳", color: "#C2410C", soft: "#FDF0E7",
+    { id: "kitchen", label: "주방", icon: "🍳", color: "#C2410C", soft: "#FDF0E7",
       intro: "정량표 · 레시피 · 전처리 · 위생" },
     { id: "common",  label: "공통",      icon: "🏢", color: "#0F766E", soft: "#E6F4F1",
       intro: "매장 정보 · 오픈/마감 · 응대 · 표시" }
