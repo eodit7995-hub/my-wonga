@@ -196,6 +196,17 @@ h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
   margin-top: 2px;
 }
 
+/* 검색어 하이라이트 (검색 결과 · 팝업 안 공통) */
+mark {
+  background: #FEF08A;
+  color: #854D0E;
+  font-weight: 800;
+  border-radius: 3px;
+  padding: 0 1px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
 /* ---------- 카드(아코디언) ---------- */
 .card {
   background: var(--card);
@@ -845,6 +856,12 @@ h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
 .sheet-head {
   padding: 12px 16px;
   border-bottom: 1px solid var(--line);
+  /* 긴 팝업(가격표 6개 분류 등)을 내려도 제목·닫기 버튼이 위에 붙어 있게 */
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--card);
+  border-radius: 20px 20px 0 0;
 }
 .sheet-tags {
   display: flex;

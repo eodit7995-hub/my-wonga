@@ -208,10 +208,15 @@
     $("#sheetLead").textContent = s.lead || "";
     $("#sheetLead").hidden = !s.lead;
     $("#sheetBody").innerHTML = (s.blocks || []).map(renderBlock).join("");
+    highlightIn(sheetEl(), state.q);
     el.hidden = false;
     document.body.style.overflow = "hidden";
+    el.scrollTop = 0;
     $("#sheetBody").scrollTop = 0;
-    $("#sheetClose").focus();
+    /* 검색어로 연 경우: 처음 걸린 곳(노란 표시)이 보이도록 바로 그 자리로 */
+    var firstHit = $("#sheetBody").querySelector("mark");
+    if (firstHit) firstHit.scrollIntoView({ block: "center", inline: "nearest" });
+    $("#sheetClose").focus({ preventScroll: true });
   }
 
   function closeSheet() {
@@ -463,7 +468,38 @@
 
   /* ---------- 시작 ---------- */
   function render() {
-    if (state.q.trim()) renderSearch(); else renderPart();
+    if (state.q.trim()) { renderSearch(); } else { renderPart(); }
+    highlightIn($("#content"), state.q);
+  }
+
+  /* ---------- 검색어 하이라이트 ----------
+     렌더된 화면(#content)과 팝업(#sheet)의 텍스트 노드에서 검색어와 같은 부분을 <mark> 로 감썩니다.
+     글자만 쒸우므로 textContent·표 구조는 그대로입니다. */
+  function highlightIn(root, q) {
+    var needle = (q || "").trim().toLowerCase();
+    if (!root || !needle) return;
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    var hits = [], n;
+    while ((n = walker.nextNode())) {
+      var txt = n.nodeValue;
+      if (!txt || txt.toLowerCase().indexOf(needle) < 0) continue;
+      var tag = n.parentNode && n.parentNode.nodeName;
+      if (tag === "MARK" || tag === "SCRIPT" || tag === "STYLE" || tag === "TEXTAREA") continue;
+      hits.push(n);
+    }
+    hits.forEach(function (node) {
+      var txt = node.nodeValue, low = txt.toLowerCase(), frag = document.createDocumentFragment();
+      var at = 0, i;
+      while ((i = low.indexOf(needle, at)) >= 0) {
+        if (i > at) frag.appendChild(document.createTextNode(txt.slice(at, i)));
+        var m = document.createElement("mark");
+        m.textContent = txt.slice(i, i + needle.length);
+        frag.appendChild(m);
+        at = i + needle.length;
+      }
+      if (at < txt.length) frag.appendChild(document.createTextNode(txt.slice(at)));
+      node.parentNode.replaceChild(frag, node);
+    });
   }
 
   function init() {
