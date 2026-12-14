@@ -778,13 +778,14 @@ mark {
 
 .tile-value {
   margin-top: auto;
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 800;
-  line-height: 1.1;
+  line-height: 1.15;
   color: var(--part);
-  letter-spacing: .04em;
+  letter-spacing: .02em;
   font-variant-numeric: tabular-nums;
-  word-break: break-all;
+  word-break: keep-all;      /* 단어 중간에서 끊기지 않게 (예: 넘치면 소분) */
+  overflow-wrap: anywhere;   /* 띄어쓰기 없는 긴 값만 마지막 수단으로 줄바꿈 */
 }
 
 /* 상세 내용 있음 표시 (미니멀 점 하나) */
