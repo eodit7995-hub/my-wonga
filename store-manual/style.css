@@ -415,6 +415,18 @@ h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
 .b-table td.c.off { color: #C9C6BE; }
 .b-table-note { font-size: 12.5px; color: var(--muted); margin-top: 8px; word-break: keep-all; }
 
+/* 금액표: 첫 열만 왼쪽, 나머지 열은 오른쪽 정렬·줄바꿈 없음 (모바일 390px 팝업 대응) */
+.b-table.num th:not(:first-child),
+.b-table.num td:not(:first-child) { text-align: right; white-space: nowrap; }
+.b-table.num td:not(:first-child) { font-variant-numeric: tabular-nums; }
+
+/* 열이 많은 표: 글씨·여백을 줄여 390px 팝업 안에 들어가게 */
+.b-table.compact { font-size: 12.5px; }
+.b-table.compact th { font-size: 11px; padding: 6px 5px; }
+.b-table.compact td { padding: 7px 5px; line-height: 1.35; }
+.b-table.compact td:first-child { word-break: keep-all; }
+.b-table.compact th:last-child, .b-table.compact td:last-child { padding-right: 8px; }
+
 /* 항목형 표 (fields) */
 .b-fields {
   border: 1px solid var(--line);
@@ -782,6 +794,7 @@ h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
   letter-spacing: -.01em;
   word-break: keep-all;
   overflow-wrap: anywhere;
+  text-wrap: balance;   /* 긴 제목은 두 줄로 고르게 나눠 직원이 읽기 쉽게 */
 }
 
 .tile-value {

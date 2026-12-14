@@ -138,7 +138,8 @@
         return "<td" + cls + ">" + fmt(cell) + "</td>";
       }).join("") + "</tr>";
     }).join("") + "</tbody>";
-    return '<div class="b-table-wrap"><table class="b-table">' + head + body + "</table></div>" +
+    return '<div class="b-table-wrap"><table class="b-table' +
+      (b.num ? " num" : "") + (b.compact ? " compact" : "") + '">' + head + body + "</table></div>" +
       (b.note ? '<p class="b-table-note">' + fmt(b.note) + "</p>" : "");
   }
 
