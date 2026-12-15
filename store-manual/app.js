@@ -1,6 +1,6 @@
 /* =========================================================
    우리 가게 매뉴얼 (백년식당 · 디에스 안산) — 앱 로직 (읽기 전용)
-   노션형 토글 문서: 세로 목록 + 그 자리에서 펼쳐지는 본문
+   한 화면 통구조: 상단 고정 검색·점프 바 + 전부 펼쳐진 `번호+항목 | 내용` 표
    CONFIG 는 index.html 상단에 있습니다.
    ========================================================= */
 
@@ -14,10 +14,10 @@
     window.addEventListener("unhandledrejection", function (e) { window.__errs.push("promise: " + e.reason); });
   }
 
-  var PLACEHOLDER = "확인·입력 필요";
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
-  var state = { part: "pack", q: "" };
+  var state = { q: "" };
+  var TEXT = {}, KW = {};
 
   /* ---------- 유틸 ---------- */
   function esc(s) {
@@ -30,49 +30,49 @@
       .replace(/\[확인·입력 필요\]/g, '<span class="need">확인·입력 필요</span>')
       .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
   }
-  function needCount(obj) {
-    var m = JSON.stringify(obj).match(/확인·입력 필요/g);
-    return m ? m.length : 0;
-  }
-  function partOf(id) {
-    for (var i = 0; i < MANUAL.parts.length; i++) if (MANUAL.parts[i].id === id) return MANUAL.parts[i];
-    return MANUAL.parts[0];
-  }
-  function sectionsOf(part) {
-    return SECTIONS.filter(function (s) { return s.part === part; });
-  }
-  function pad(n) { return String(n).padStart(2, "0"); }
-  function partIndex(partId) {
-    for (var i = 0; i < MANUAL.parts.length; i++) if (MANUAL.parts[i].id === partId) return i;
-    return 0;
-  }
-  function partNo(partId) { return String(partIndex(partId) + 1); }
-  function codeOf(s) {
-    if (s.code) return String(s.code);
-    var seq = sectionsOf(s.part).indexOf(s) + 1;
-    return partNo(s.part) + "-" + seq;
-  }
-  function today() {
-    var d = new Date();
-    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
-  }
-  function docEl(id) {
-    var all = $$(".doc");
-    for (var i = 0; i < all.length; i++) if (all[i].getAttribute("data-id") === id) return all[i];
-    return null;
+  function sections() { return MANUAL.sections || []; }
+
+  /* ---------- 검색 색인 ----------
+     화면에 보이는 글자 전부 + 화면에 안 보이는 kw(검색어)를 한 문자열로 모읍니다. */
+  function buildIndex() {
+    TEXT = {}; KW = {};
+    sections().forEach(function (sec) {
+      (sec.items || []).forEach(function (it) {
+        var parts = [it.code, it.title, it.value || ""];
+        (it.blocks || []).forEach(function (b) {
+          if (b.t === "table") {
+            if (b.title) parts.push(b.title);
+            if (b.head) parts.push(b.head.join(" "));
+            (b.rows || []).forEach(function (r) { parts.push(r.join(" ")); });
+            if (b.note) parts.push(b.note);
+          } else if (b.items) {
+            if (b.title) parts.push(b.title);
+            parts.push(b.items.join(" "));
+          } else if (b.text) {
+            parts.push(b.text);
+          }
+        });
+        TEXT[it.code] = parts.join(" ").replace(/\*\*/g, "").toLowerCase();
+        KW[it.code] = (it.kw || []).join(" ").toLowerCase();
+      });
+    });
   }
 
-  /* ---------- 체크리스트(이 기기에만 저장, 매뉴얼 내용은 바뀌지 않음) ---------- */
-  var CK = "bm.chk.";
-  function getChecks(key) {
-    try {
-      var o = JSON.parse(localStorage.getItem(CK + key) || "null");
-      if (!o || o.d !== today()) return {};
-      return o.v || {};
-    } catch (e) { return {}; }
-  }
-  function setChecks(key, v) {
-    try { localStorage.setItem(CK + key, JSON.stringify({ d: today(), v: v })); } catch (e) {}
+  /* 어느 항목이 걸렸는가.
+     화면 글자에 걸린 게 하나라도 있으면 그것만 (정확), 하나도 없을 때만 숨은 검색어(kw)로 넓혀 찾기 */
+  function matched(q, qc) {
+    var byText = {}, byKw = {}, anyText = false;
+    sections().forEach(function (sec) {
+      (sec.items || []).forEach(function (it) {
+        if (!q) { byText[it.code] = 1; anyText = true; return; }
+        if ((qc && it.code.indexOf(qc) === 0) || (TEXT[it.code] || "").indexOf(q) >= 0) {
+          byText[it.code] = 1; anyText = true;
+        } else if ((KW[it.code] || "").indexOf(q) >= 0) {
+          byKw[it.code] = 1;
+        }
+      });
+    });
+    return anyText ? byText : byKw;
   }
 
   /* ---------- 블록 렌더 ---------- */
@@ -82,45 +82,31 @@
         return '<h3 class="b-h">' + fmt(b.text) + "</h3>";
 
       case "p":
-        return '<div class="b"><p class="b-p">' + fmt(b.text) + "</p></div>";
+        return '<p class="b-p">' + fmt(b.text) + "</p>";
 
       case "note":
-        return '<div class="b"><div class="b-note"><div>' + fmt(b.text) + "</div></div></div>";
+        return '<div class="b-note">' + fmt(b.text) + "</div>";
 
       case "ul":
-        return '<div class="b"><ul class="b-ul">' +
+        return '<ul class="b-ul">' +
           b.items.map(function (t) { return "<li>" + fmt(t) + "</li>"; }).join("") +
-          "</ul></div>";
+          "</ul>";
 
       case "ol":
-        return '<div class="b"><ol class="b-ol">' +
+        return '<ol class="b-ol">' +
           b.items.map(function (t) { return "<li>" + fmt(t) + "</li>"; }).join("") +
-          "</ol></div>";
+          "</ol>";
 
       case "warn":
-        return '<div class="b"><div class="b-warn">' +
+        return '<div class="b-warn">' +
           (b.title ? '<div class="b-warn-title">' + fmt(b.title) + "</div>" : "") +
           "<ul>" + b.items.map(function (t) { return "<li>" + fmt(t) + "</li>"; }).join("") + "</ul>" +
-          "</div></div>";
+          "</div>";
 
       case "table":
-        return '<div class="b' + (b.title ? " b-sec" : "") + '">' +
-          (b.title ? '<div class="b-table-title">' + fmt(b.title) + "</div>" : "") +
+        return '<div class="b-tbl' + (b.title ? " b-tbl--sec" : "") + '">' +
+          (b.title ? '<div class="b-tbl-title">' + fmt(b.title) + "</div>" : "") +
           renderTable(b) + "</div>";
-
-      case "fields":
-        return '<div class="b">' + renderFields(b) + "</div>";
-
-      case "check":
-        return '<div class="b">' + renderCheck(b) + "</div>";
-
-      case "recipes":
-        return '<div class="b"><div class="b-recipes">' +
-          b.items.map(function (r) {
-            return '<details class="recipe"><summary><span>' + fmt(r.name) + "</span>" +
-              '<span class="chev">▾</span></summary>' +
-              renderFields({ rows: r.rows }) + "</details>";
-          }).join("") + "</div></div>";
 
       default:
         return "";
@@ -128,308 +114,213 @@
   }
 
   function renderTable(b) {
-    var head = b.head ? "<thead><tr>" +
+    var head = b.head && b.head.length ? "<thead><tr>" +
       b.head.map(function (h) { return "<th>" + esc(h) + "</th>"; }).join("") +
       "</tr></thead>" : "";
     var body = "<tbody>" + b.rows.map(function (row) {
-      return "<tr>" + row.map(function (cell) {
-        var cls = "";
-        if (cell === "●") { cls = ' class="c"'; }
-        else if (cell === "—") { cls = ' class="c off"'; }
-        return "<td" + cls + ">" + fmt(cell) + "</td>";
+      return "<tr>" + row.map(function (cell, i) {
+        var cls = [];
+        if (cell === "●") cls.push("c");
+        else if (cell === "—") cls.push("c", "off");
+        /* 첫 열의 짧은 값(날짜·품목)은 줄바꿈 없이 한 줄로 */
+        if (i === 0 && String(cell).replace(/\*\*/g, "").length <= 10) cls.push("nw");
+        return "<td" + (cls.length ? ' class="' + cls.join(" ") + '"' : "") + ">" + fmt(cell) + "</td>";
       }).join("") + "</tr>";
     }).join("") + "</tbody>";
-    return '<div class="b-table-wrap"><table class="b-table' +
+    return '<div class="b-tbl-wrap"><table class="b-table' +
       (b.num ? " num" : "") + (b.compact ? " compact" : "") + '">' + head + body + "</table></div>" +
-      (b.note ? '<p class="b-table-note">' + fmt(b.note) + "</p>" : "");
+      (b.note ? '<p class="b-tbl-note">' + fmt(b.note) + "</p>" : "");
   }
 
-  function renderFields(b) {
-    return '<div class="b-fields">' +
-      (b.title ? '<div class="b-fields-title">' + esc(b.title) + "</div>" : "") +
-      b.rows.map(function (r) {
-        return '<div class="fld"><span class="fk">' + fmt(r[0]) + '</span><span class="fv">' + fmt(r[1]) + "</span></div>";
-      }).join("") + "</div>";
+  /* ---------- 항목 한 줄 : `번호 + 항목명 | 내용` ---------- */
+  function renderItem(it) {
+    var cls = "item" + (it.wide ? " item--wide" : "") + (it.value ? " item--value" : "");
+    var inner = it.value
+      ? '<span class="val">' + esc(it.value) + "</span>"
+      : (it.blocks || []).map(renderBlock).join("");
+
+    return '<article class="' + cls + '" data-code="' + esc(it.code) + '" id="i-' + esc(it.code) + '">' +
+      '<div class="item-k">' +
+        '<span class="k-code">' + esc(it.code) + "</span>" +
+        '<span class="k-title">' + esc(it.title) + "</span>" +
+      "</div>" +
+      '<div class="item-v">' + inner + "</div>" +
+      "</article>";
   }
 
-  function renderCheck(b) {
-    var v = getChecks(b.key);
-    var done = b.items.filter(function (_, i) { return v[i]; }).length;
-    return '<div class="b-check" data-key="' + esc(b.key) + '">' +
-      '<div class="b-check-head"><span class="b-check-info">오늘 체크 ' + done + " / " + b.items.length +
-      ' · 매일 자동 초기화</span><button type="button" class="chk-reset">초기화</button></div>' +
-      '<div class="chk-list">' +
-      b.items.map(function (t, i) {
-        return '<button type="button" class="chk' + (v[i] ? " on" : "") + '" data-i="' + i + '">' +
-          '<span class="chk-box">✓</span><span class="chk-text">' + fmt(t) + "</span></button>";
-      }).join("") + "</div></div>";
-  }
-
-  /* ---------- 문서 한 장 (토글) ----------
-     누르면 그 자리에서 펼쳐지고, 소제목(h)·번호 목록·콜아웃·표가 한 문서처럼 이어집니다. */
-  function renderDoc(s, forceOpen) {
-    var code = codeOf(s);
-    var open = !!(forceOpen || s.open);
-    var bid = "db-" + esc(s.id);
-    var body = (s.blocks || []).map(renderBlock).join("");
-
-    return '<article class="doc' + (open ? " is-open" : "") + '" data-id="' + esc(s.id) + '" data-code="' + esc(code) + '">' +
-      '<div class="doc-row">' +
-      '<button type="button" class="doc-toggle" aria-expanded="' + (open ? "true" : "false") + '"' +
-      ' aria-controls="' + bid + '">' +
-      '<span class="doc-chev" aria-hidden="true">▸</span>' +
-      '<span class="doc-code" aria-label="식별 번호 ' + esc(code) + '">' + esc(code) + "</span>" +
-      '<span class="doc-main">' +
-      '<span class="doc-title">' + esc(s.title) + "</span>" +
-      (s.lead ? '<span class="doc-lead">' + esc(s.lead) + "</span>" : "") +
-      "</span></button></div>" +
-      '<div class="doc-body" id="' + bid + '" aria-hidden="' + (open ? "false" : "true") + '">' +
-      '<div class="doc-inner">' + body + "</div></div></article>";
-  }
-
-  function partHeadHTML(p, extraRight) {
-    return '<section class="part-head">' +
-      '<h1 class="part-title"><span class="part-no" style="background:' + p.color + '" aria-label="탭 번호 ' +
-      partNo(p.id) + '">' + partNo(p.id) + "</span>" + esc(p.label) + "</h1>" +
-      (extraRight || "") + "</section>";
-  }
-
-  /* ---------- 파트 화면 ---------- */
-  function renderPart() {
-    var p = partOf(state.part);
-    var all = sectionsOf(p.id);
-
-    document.documentElement.style.setProperty("--part", p.color);
-    document.documentElement.style.setProperty("--part-soft", p.soft);
-
-    var html = partHeadHTML(p,
-      all.length ? '<button type="button" class="expand-all" id="expandAll" aria-pressed="false">모두 펼치기</button>' : "");
-
-    if (!all.length) {
-      html += '<div class="empty-state">' +
-        '<div class="empty-state-ico" aria-hidden="true">' + p.icon + "</div>" +
-        '<strong class="empty-state-title">아직 등록된 매뉴얼이 없어요.</strong>' +
-        '<p class="empty-state-sub">추가할 내용을 알려주시면 이곳에 정리됩니다.</p>' +
-        '<p class="empty-state-hint">문서를 추가하면 <b>' + partNo(p.id) + "-1</b>, <b>" +
-        partNo(p.id) + "-2</b>처럼 번호가 자동으로 붙습니다.<br>수정은 “<b>" +
-        partNo(p.id) + '-1 수정해줘</b>”처럼 번호로 말씀해 주세요.</p>' +
-        "</div>";
-    } else {
-      html += '<div class="docs">' + all.map(function (s) { return renderDoc(s, false); }).join("") + "</div>";
-    }
-
-    $("#content").innerHTML = html;
-    $("#brandSub").textContent = p.icon + " " + p.label;
-    setTabActive(p.id);
-    updateExpandLabel();
-  }
-
-  /* ---------- 검색 화면 (일치하는 문서는 자동으로 펼쳐서 보여줌) ---------- */
-  function renderSearch() {
+  /* ---------- 본문 (섹션 5개 · 전부 펼침) ---------- */
+  function renderAll() {
     var q = state.q.trim().toLowerCase();
-    var qCode = q.replace(/\s+/g, "");
-    var hits = SECTIONS.filter(function (s) {
-      var code = codeOf(s).toLowerCase();
-      var hay = (code + " " + s.title + " " + (s.lead || "") + " " + (s.category || "") + " " +
-        (s.keywords || []).join(" ") + " " + JSON.stringify(s.blocks || [])).toLowerCase();
-      return hay.indexOf(q) >= 0 || code.indexOf(qCode) >= 0;
+    var qc = q.replace(/\s+/g, "");
+    var picked = matched(q, qc);
+    var html = "", total = 0, hit = {};
+
+    sections().forEach(function (sec) {
+      var items = (sec.items || []).filter(function (it) { return !!picked[it.code]; });
+      hit[sec.id] = items.length;
+      if (!items.length) return;
+      total += items.length;
+
+      html += '<section class="sec" id="s-' + esc(sec.id) + '" data-sec="' + esc(sec.id) + '"' +
+        ' style="--sec:' + esc(sec.color) + ';--sec-soft:' + esc(sec.soft) + '">' +
+        '<h2 class="sec-h"><span class="sec-no">' + esc(sec.no) + "</span>" +
+        '<span class="sec-label">' + esc(sec.label) + "</span></h2>" +
+        '<div class="rows">' + items.map(renderItem).join("") + "</div>" +
+        "</section>";
     });
 
-    hits.sort(function (a, b) {
-      var ca = codeOf(a).toLowerCase(), cb = codeOf(b).toLowerCase();
-      var ra = ca === qCode ? 0 : ca.indexOf(qCode) === 0 ? 1 : 2;
-      var rb = cb === qCode ? 0 : cb.indexOf(qCode) === 0 ? 1 : 2;
-      return ra - rb;
-    });
-
-    document.documentElement.style.setProperty("--part", "#4B4F55");
-    document.documentElement.style.setProperty("--part-soft", "#F2F0EA");
-
-    var html = '<section class="part-head"><div>' +
-      '<span class="part-eyebrow">🔍 검색</span>' +
-      '<h1 class="part-title">검색 결과 ' + hits.length + "개</h1>" +
-      '<p class="part-intro">“' + esc(state.q.trim()) + '” — 포장 · 주방 · 공통 전체에서 찾았습니다</p>' +
-      "</div></section>";
-
-    if (!hits.length) {
-      html += SECTIONS.length === 0
-        ? '<div class="empty"><strong>아직 등록된 매뉴얼이 없어요.</strong>추가할 내용을 알려주시면 이곳에 정리됩니다.</div>'
-        : '<div class="empty"><strong>찾는 내용이 없습니다</strong>짧은 단어로 다시 검색해 보세요.</div>';
-    } else {
-      MANUAL.parts.forEach(function (p) {
-        var list = hits.filter(function (s) { return s.part === p.id; });
-        if (!list.length) return;
-        html += '<section class="result-group"><h2>' + p.icon + " " + esc(p.label) + " · " + list.length + "개</h2>" +
-          '<div class="docs">' + list.map(function (s) { return renderDoc(s, true); }).join("") + "</div></section>";
-      });
+    if (!total) {
+      html = '<div class="noresult"><strong>찾는 내용이 없습니다</strong>' +
+        "<span>짧은 단어로 다시 검색해 보세요. (예: 비번 · 온장고 · 랩 · 2-3)</span></div>";
     }
 
     $("#content").innerHTML = html;
-    $("#brandSub").textContent = "🔍 “" + state.q.trim() + "” 검색 중";
-    setTabActive(state.part);
+    highlightIn($("#content"), state.q);
+    markJump(hit);
+    updateSpy(true);
   }
 
-  /* ---------- 접기/펼치기 ---------- */
-  function setOpen(el, open, animate) {
-    if (!el) return;
-    var body = el.querySelector(".doc-body");
-    var btn = el.querySelector(".doc-toggle");
-    if (!body || !btn) return;
-
-    el.classList.toggle("is-open", open);
-    btn.setAttribute("aria-expanded", open ? "true" : "false");
-    body.setAttribute("aria-hidden", open ? "false" : "true");
-
-    if (!animate) {
-      body.style.maxHeight = open ? "none" : "0px";
-      return;
+  /* ---------- 검색어 하이라이트 (노란색) ---------- */
+  function highlightIn(root, q) {
+    var needle = (q || "").trim().toLowerCase();
+    if (!root || !needle) return;
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    var hits = [], n;
+    while ((n = walker.nextNode())) {
+      var txt = n.nodeValue;
+      if (!txt || txt.toLowerCase().indexOf(needle) < 0) continue;
+      var tag = n.parentNode && n.parentNode.nodeName;
+      if (tag === "MARK" || tag === "SCRIPT" || tag === "STYLE" || tag === "TEXTAREA") continue;
+      hits.push(n);
     }
-
-    if (open) {
-      body.style.maxHeight = body.scrollHeight + "px";
-      var done = function () {
-        if (!el.classList.contains("is-open")) return;
-        body.style.maxHeight = "none";
-        body.removeEventListener("transitionend", done);
-      };
-      body.addEventListener("transitionend", done);
-      setTimeout(done, 340);
-    } else {
-      if (!body.style.maxHeight || body.style.maxHeight === "none") {
-        body.style.maxHeight = body.scrollHeight + "px";
-        void body.offsetHeight;                 /* reflow → 0 으로 줄일 수 있게 */
+    hits.forEach(function (node) {
+      var txt = node.nodeValue, low = txt.toLowerCase(), frag = document.createDocumentFragment();
+      var at = 0, i;
+      while ((i = low.indexOf(needle, at)) >= 0) {
+        if (i > at) frag.appendChild(document.createTextNode(txt.slice(at, i)));
+        var m = document.createElement("mark");
+        m.textContent = txt.slice(i, i + needle.length);
+        frag.appendChild(m);
+        at = i + needle.length;
       }
-      body.style.maxHeight = "0px";
-    }
+      if (at < txt.length) frag.appendChild(document.createTextNode(txt.slice(at)));
+      node.parentNode.replaceChild(frag, node);
+    });
   }
 
-  function toggleDoc(el) {
-    if (!el) return;
-    setOpen(el, !el.classList.contains("is-open"), true);
-    updateExpandLabel();
-  }
-
-  function updateExpandLabel() {
-    var btn = $("#expandAll");
-    if (!btn) return;
-    var docs = $$(".doc");
-    var allOpen = docs.length > 0 && docs.every(function (d) { return d.classList.contains("is-open"); });
-    btn.textContent = allOpen ? "모두 접기" : "모두 펼치기";
-    btn.setAttribute("aria-pressed", allOpen ? "true" : "false");
-  }
-
-  /* ---------- 탭 ---------- */
-  function buildTabs() {
-    var bar = $("#tabbar");
-    bar.innerHTML = MANUAL.parts.map(function (p) {
-      return '<button type="button" class="tab' + (p.id === state.part ? " active" : "") + '" data-part="' + p.id + '" ' +
-        'aria-pressed="' + (p.id === state.part ? "true" : "false") + '" ' +
-        'style="--tab-color:' + p.color + '">' +
-        '<span class="tab-ico" aria-hidden="true">' + p.icon + "</span>" +
-        "<span>" + esc(p.label) + "</span></button>";
+  /* ---------- 상단 점프 바 ---------- */
+  function buildJump() {
+    $("#jump").innerHTML = sections().map(function (sec) {
+      return '<button type="button" class="j" data-go="' + esc(sec.id) + '"' +
+        ' style="--sec:' + esc(sec.color) + '">' + esc(sec.label) + "</button>";
     }).join("");
   }
-  function setTabActive(id) {
-    $$(".tab").forEach(function (b) {
-      var on = b.getAttribute("data-part") === id;
-      b.classList.toggle("active", on);
-      b.setAttribute("aria-pressed", on ? "true" : "false");
+
+  /* 검색 중: 걸린 항목이 없는 섹션 버튼은 흐리게 (눌러도 갈 곳이 없으므로) */
+  function markJump(hit) {
+    $$(".j").forEach(function (b) {
+      var off = hit ? (hit[b.getAttribute("data-go")] === 0) : false;
+      b.classList.toggle("off", !!off);
+      b.setAttribute("aria-disabled", off ? "true" : "false");
     });
   }
-  function setPart(id) {
-    state.part = id;
-    state.q = "";
-    var q = $("#q"); if (q) q.value = "";
-    var clear = $("#clearQ"); if (clear) clear.hidden = true;
-    try { history.replaceState(null, "", "#" + id); } catch (e) {}
-    render();
-    window.scrollTo({ top: 0, behavior: "auto" });
+
+  function hdrH() {
+    var h = $("#hdr").offsetHeight;
+    return h || 136;
   }
 
-  function partFromHash() {
-    var h = (location.hash || "").replace(/^#/, "");
-    for (var i = 0; i < MANUAL.parts.length; i++) if (MANUAL.parts[i].id === h) return h;
-    return null;
+  /* 고정 바 높이를 CSS 변수에도 넣어 scroll-margin-top 이 실제 높이와 맞게 */
+  function syncHdrVar() {
+    document.documentElement.style.setProperty("--hdr-h", hdrH() + "px");
+  }
+
+  function jumpTo(id) {
+    var el = document.getElementById("s-" + id);
+    if (!el) return;
+    var y = Math.max(0, el.getBoundingClientRect().top + window.pageYOffset - hdrH() - 8);
+    if (document.activeElement === $("#q")) { try { $("#q").blur(); } catch (e) {} }
+    var dist = Math.abs(y - window.pageYOffset);
+    scrollToY(y, Math.min(700, Math.max(280, dist * 0.12)));
+    setActiveJump(id);
+  }
+
+  /* 부드럽게 이동 — 거리가 멀어도 너무 오래 끌지 않게 시간을 묶어 둡니다 */
+  function scrollToY(y, dur) {
+    var startY = window.pageYOffset;
+    var dist = y - startY;
+    var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (Math.abs(dist) < 2) return;
+    if (!dur || reduce) { window.scrollTo(0, y); return; }
+    var t0 = null;
+    function step(ts) {
+      if (t0 === null) t0 = ts;
+      var p = Math.min(1, (ts - t0) / dur);
+      var e = 1 - Math.pow(1 - p, 3);
+      window.scrollTo(0, Math.round(startY + dist * e));
+      if (p < 1) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+
+  function setActiveJump(id) {
+    $$(".j").forEach(function (b) {
+      b.classList.toggle("on", b.getAttribute("data-go") === id);
+    });
+  }
+
+  /* 지금 보고 있는 섹션 표시 */
+  function updateSpy(force) {
+    var y = window.pageYOffset + hdrH() + 14;
+    var cur = null;
+    $$(".sec").forEach(function (s) {
+      if (s.offsetTop <= y) cur = s.getAttribute("data-sec");
+    });
+    if (!cur && $$(".sec").length) cur = $$(".sec")[0].getAttribute("data-sec");
+    setActiveJump(cur);
+    if (force) return;
   }
 
   /* ---------- 이벤트 ---------- */
-  function bind() {
-    $("#tabbar").addEventListener("click", function (e) {
-      var btn = e.target.closest(".tab");
-      if (btn) setPart(btn.getAttribute("data-part"));
-    });
+  var t = null;
+  function onQuery(v) {
+    state.q = v;
+    $("#clearQ").hidden = !state.q;
+    clearTimeout(t);
+    t = setTimeout(function () {
+      renderAll();
+      var top = $("#content").getBoundingClientRect().top + window.pageYOffset - hdrH();
+      if (window.pageYOffset > top) window.scrollTo({ top: Math.max(0, top), behavior: "auto" });
+    }, 60);
+  }
 
-    $("#q").addEventListener("input", function (e) {
-      state.q = e.target.value;
-      $("#clearQ").hidden = !state.q;
-      render();
+  function bind() {
+    $("#q").addEventListener("input", function (e) { onQuery(e.target.value); });
+
+    $("#q").addEventListener("keydown", function (e) {
+      if (e.key === "Escape") { e.target.value = ""; onQuery(""); }
     });
 
     $("#clearQ").addEventListener("click", function () {
-      state.q = "";
       $("#q").value = "";
-      $("#clearQ").hidden = true;
+      onQuery("");
       $("#q").focus();
-      render();
     });
 
-    $("#content").addEventListener("click", function (e) {
-      var all = e.target.closest("#expandAll");
-      if (all) {
-        var docs = $$(".doc");
-        var open = !docs.every(function (d) { return d.classList.contains("is-open"); });
-        docs.forEach(function (d) { setOpen(d, open, true); });
-        updateExpandLabel();
-        return;
-      }
-
-      var tog = e.target.closest(".doc-toggle");
-      if (tog) {
-        toggleDoc(tog.closest(".doc"));
-        return;
-      }
-
-      handleChecks(e);
+    $("#jump").addEventListener("click", function (e) {
+      var b = e.target.closest(".j");
+      if (!b) return;
+      jumpTo(b.getAttribute("data-go"));
     });
 
-    /* 체크리스트(쓰는 문서가 있으면 동작) */
-    function handleChecks(e) {
-      var reset = e.target.closest(".chk-reset");
-      if (reset) {
-        var box = reset.closest(".b-check");
-        try { localStorage.removeItem(CK + box.getAttribute("data-key")); } catch (err) {}
-        $$(".chk", box).forEach(function (b) { b.classList.remove("on"); });
-        $(".b-check-info", box).textContent =
-          "오늘 체크 0 / " + $$(".chk", box).length + " · 매일 자동 초기화";
-        return true;
-      }
-      var chk = e.target.closest(".chk");
-      if (chk) {
-        var wrap = chk.closest(".b-check");
-        var k = wrap.getAttribute("data-key");
-        var v = getChecks(k);
-        var i = chk.getAttribute("data-i");
-        if (v[i]) delete v[i]; else v[i] = true;
-        setChecks(k, v);
-        chk.classList.toggle("on", !!v[i]);
-        $(".b-check-info", wrap).textContent =
-          "오늘 체크 " + Object.keys(v).length + " / " + $$(".chk", wrap).length + " · 매일 자동 초기화";
-        return true;
-      }
-      return false;
-    }
+    var ticking = false;
+    window.addEventListener("scroll", function () {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(function () { ticking = false; updateSpy(); });
+    }, { passive: true });
 
-    /* 주소 해시(#pack/#kitchen/#common)가 바뀌면 그 탭으로 */
-    window.addEventListener("hashchange", function () {
-      var h = partFromHash();
-      if (!h || h === state.part) return;
-      state.part = h;
-      state.q = "";
-      var q = $("#q"); if (q) q.value = "";
-      var clear = $("#clearQ"); if (clear) clear.hidden = true;
-      render();
-      window.scrollTo({ top: 0, behavior: "auto" });
-    });
+    window.addEventListener("resize", function () { syncHdrVar(); updateSpy(); });
   }
 
   /* ---------- 잠금 ---------- */
@@ -473,47 +364,14 @@
   }
 
   /* ---------- 시작 ---------- */
-  function render() {
-    if (state.q.trim()) { renderSearch(); } else { renderPart(); }
-    highlightIn($("#content"), state.q);
-  }
-
-  /* ---------- 검색어 하이라이트 ---------- */
-  function highlightIn(root, q) {
-    var needle = (q || "").trim().toLowerCase();
-    if (!root || !needle) return;
-    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
-    var hits = [], n;
-    while ((n = walker.nextNode())) {
-      var txt = n.nodeValue;
-      if (!txt || txt.toLowerCase().indexOf(needle) < 0) continue;
-      var tag = n.parentNode && n.parentNode.nodeName;
-      if (tag === "MARK" || tag === "SCRIPT" || tag === "STYLE" || tag === "TEXTAREA") continue;
-      hits.push(n);
-    }
-    hits.forEach(function (node) {
-      var txt = node.nodeValue, low = txt.toLowerCase(), frag = document.createDocumentFragment();
-      var at = 0, i;
-      while ((i = low.indexOf(needle, at)) >= 0) {
-        if (i > at) frag.appendChild(document.createTextNode(txt.slice(at, i)));
-        var m = document.createElement("mark");
-        m.textContent = txt.slice(i, i + needle.length);
-        frag.appendChild(m);
-        at = i + needle.length;
-      }
-      if (at < txt.length) frag.appendChild(document.createTextNode(txt.slice(at)));
-      node.parentNode.replaceChild(frag, node);
-    });
-  }
-
   function init() {
-    var hp = partFromHash();
-    if (hp) state.part = hp;
-    $("#brandTitle").textContent = CONFIG.TITLE || MANUAL.title || MANUAL.store;
-    buildTabs();
+    document.title = MANUAL.title || "우리 가게 매뉴얼";
+    buildIndex();
+    buildJump();
     bind();
     initLock();
-    render();
+    syncHdrVar();
+    renderAll();
   }
 
   if (document.readyState === "loading") {

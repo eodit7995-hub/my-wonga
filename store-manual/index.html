@@ -14,13 +14,11 @@
      ============================================================ -->
 <script>
   const CONFIG = {
-    PIN: "",
-    TITLE: "우리 가게 매뉴얼",
-    SUBTITLE: "포장 · 주방 · 공통"
+    PIN: ""
   };
 </script>
 
-<link rel="stylesheet" href="style.css?v=20261214u">
+<link rel="stylesheet" href="style.css?v=20261215a">
 </head>
 <body>
 
@@ -36,34 +34,30 @@
   </div>
 </div>
 
-<div class="app" id="app">
-  <header class="header">
-    <div class="header-top">
-      <div class="brand">
-        <span class="brand-mark">📘</span>
-        <div class="brand-text">
-          <h1 id="brandTitle">우리 가게 매뉴얼</h1>
-          <p id="brandSub">포장 · 주방 · 공통</p>
-        </div>
-      </div>
-      <button class="icon-btn" id="lockBtn" aria-label="잠그기" hidden>🔒</button>
+<div class="app">
+  <!-- 상단 고정 바 : 제목 + 큰 검색창 + 큰 틀 점프 5개 -->
+  <header class="hdr" id="hdr">
+    <div class="hdr-top">
+      <h1 class="hdr-title">우리 가게 매뉴얼</h1>
+      <button class="lock-btn-sm" id="lockBtn" aria-label="잠그기" hidden>🔒</button>
     </div>
-
-    <!-- 3개 메인 탭 — 헤더 안, 화면 맨 위 고정 -->
-    <nav class="tabbar" id="tabbar" aria-label="파트 선택"></nav>
 
     <div class="searchbar">
-      <span class="search-ico" aria-hidden="true">🔍</span>
-      <input id="q" type="search" enterkeyhint="search" autocomplete="off"
-             placeholder="전체 검색 (예: 1-1, 온장고, 와이파이)">
-      <button class="clear-btn" id="clearQ" aria-label="검색 지우기" hidden>✕</button>
+      <span class="s-ico" aria-hidden="true">🔍</span>
+      <input id="q" type="search" inputmode="search" enterkeyhint="search" autocomplete="off"
+             spellcheck="false" placeholder="검색 (비번 · 온장고 · 2-3)" aria-label="매뉴얼 검색">
+      <button class="s-clear" id="clearQ" aria-label="검색 지우기" hidden>✕</button>
     </div>
+
+    <nav class="jump" id="jump" aria-label="큰 틀로 바로 가기"></nav>
   </header>
 
   <main id="content" class="content"></main>
+
+  <p class="foot">읽기 전용 · 고칠 내용은 사장님께 <b>번호 + 내용</b>으로 알려 주세요 (예: “2-3 이렇게 바꿔 주세요”)</p>
 </div>
 
-<script src="data.js?v=20261214u"></script>
-<script src="app.js?v=20261214u"></script>
+<script src="data.js?v=20261215a"></script>
+<script src="app.js?v=20261215a"></script>
 </body>
 </html>
