@@ -6,6 +6,7 @@
 <title>🧾 영수증 브리핑 출력 (79mm)</title>
 <style>
   /* ============ 기본 ============ */
+  :root { --print-offset-x: 4mm; }   /* 인쇄 좌우 보정 기본값: 오른쪽으로 +4mm */
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
   body {
@@ -137,6 +138,34 @@
   }
   .segbtn.on { background: #101828; border-color: #101828; color: #fff; }
 
+  /* 인쇄 좌우 위치 보정 */
+  .offset {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .offset .offbtn {
+    flex: 0 0 auto;
+    width: 46px;
+    height: 38px;
+    padding: 0;
+    font-size: 15px;
+    line-height: 1;
+  }
+  .offset .offbtn:disabled { opacity: .38; cursor: default; }
+  .offset .offval {
+    flex: 1 1 auto;
+    text-align: center;
+    font-size: 15px;
+    font-weight: 800;
+    color: #101828;
+    background: #f8fafc;
+    border: 1px solid #d0d5dd;
+    border-radius: 9px;
+    padding: 8px 0;
+    font-variant-numeric: tabular-nums;
+  }
+
   .print {
     display: block;
     width: 100%;
@@ -171,7 +200,7 @@
 
   /* --- 감열지(79mm) 영수증 본문: 순수 흑백 --- */
   .receipt {
-    width: 72mm;
+    width: 70mm;
     margin: 0;
     background: #ffffff;
     color: #000000;
@@ -183,6 +212,11 @@
     word-break: keep-all;
   }
   body.large .receipt { font-size: 10.8pt; }
+
+  /* 화면 미리보기에도 좌우 보정값을 반영 (인쇄는 아래 @media print의 margin-left가 담당) */
+  @media screen {
+    .paper .receipt { transform: translateX(var(--print-offset-x, 4mm)); }
+  }
 
   .receipt .store {
     text-align: center;
@@ -319,9 +353,10 @@
       background: #ffffff !important;
     }
     .receipt {
-      width: 72mm;
+      width: 70mm;
       max-width: 100%;
-      margin: 0 auto !important;   /* 79~80mm 용지 안에서 가로 정중앙 */
+      /* 기본 4mm + 좌우 보정값(기본 +4mm) = 왼쪽 8mm, 8 + 70 = 78mm < 80mm 페이지 폭 */
+      margin: 0 0 0 calc(4mm + var(--print-offset-x, 4mm)) !important;
       padding: 1mm 0 0 !important; /* 상단 1mm만 두고 위쪽 빈 여백 제거 */
       box-sizing: border-box;
       background: #ffffff !important;
@@ -392,6 +427,16 @@
       </div>
     </div>
 
+    <div class="group">
+      <div class="glabel">인쇄 좌우 위치 보정</div>
+      <div class="offset">
+        <button class="mini offbtn" id="offMinus" type="button" aria-label="왼쪽으로 1mm">◀</button>
+        <div class="offval" id="offVal" aria-live="polite">+4mm</div>
+        <button class="mini offbtn" id="offPlus" type="button" aria-label="오른쪽으로 1mm">▶</button>
+      </div>
+      <p class="hint small">▶를 누르면 인쇄 내용이 오른쪽으로 1mm씩 밀립니다. −2mm ~ +5mm · 기본 +4mm</p>
+    </div>
+
     <button class="print" id="btnPrint" type="button">🖨️ 영수증 출력하기</button>
 
     <p class="hint small">
@@ -447,6 +492,7 @@
 
   var STORE_KEY = 'baeknyeon-receipt-79mm-v1';
   var WEEK = ['일', '월', '화', '수', '목', '금', '토'];
+  var OFF_MIN = -2, OFF_MAX = 5, OFF_DEFAULT = 4;   /* 인쇄 좌우 보정 범위(mm, 오른쪽 +) */
 
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
   function ymd(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
@@ -464,6 +510,7 @@
     des: '디에스 8건 341,100원',
     memo: '',
     size: 'normal',
+    offsetX: OFF_DEFAULT,
     todos: [
       { text: '쿠팡이츠 정산 점검 전 출금 확인 (23:30~)', done: false },
       { text: '발주고 장바구니 확인 (알4·순살20·아구6)', done: false },
@@ -479,6 +526,9 @@
     if (!s || typeof s !== 'object') { s = JSON.parse(JSON.stringify(DEFAULTS)); }
     s.todos = Array.isArray(s.todos) ? s.todos : JSON.parse(JSON.stringify(DEFAULTS.todos));
     if (s.size !== 'large') { s.size = 'normal'; }
+    s.offsetX = Math.round(Number(s.offsetX));
+    if (!isFinite(s.offsetX)) { s.offsetX = OFF_DEFAULT; }
+    s.offsetX = Math.max(OFF_MIN, Math.min(OFF_MAX, s.offsetX));
     // 날짜가 바뀌면 제목의 날짜만 오늘로 갱신 (나머지 문구는 그대로)
     var re = /^\d{4}-\d{2}-\d{2}\s*\([일월화수목금토]\)\s*/;
     if (re.test(s.subtitle || '')) {
@@ -509,8 +559,31 @@
     document.querySelectorAll('.segbtn').forEach(function (b) {
       b.classList.toggle('on', b.dataset.size === state.size);
     });
+    applyOffset();
     renderTodoEditor();
     renderReceipt();
+  }
+
+  /* ---------- 인쇄 좌우 위치 보정 ---------- */
+  function offsetLabel(mm) {
+    if (mm === 0) { return '0mm'; }
+    return (mm > 0 ? '+' : '−') + Math.abs(mm) + 'mm';
+  }
+
+  function applyOffset() {
+    document.documentElement.style.setProperty('--print-offset-x', state.offsetX + 'mm');
+    var val = $('offVal'), mn = $('offMinus'), pl = $('offPlus');
+    if (val) { val.textContent = offsetLabel(state.offsetX); }
+    if (mn) { mn.disabled = state.offsetX <= OFF_MIN; }
+    if (pl) { pl.disabled = state.offsetX >= OFF_MAX; }
+  }
+
+  function stepOffset(delta) {
+    var next = Math.max(OFF_MIN, Math.min(OFF_MAX, state.offsetX + delta));
+    if (next === state.offsetX) { return; }
+    state.offsetX = next;
+    save();
+    applyOffset();
   }
 
   function renderTodoEditor() {
@@ -639,15 +712,15 @@
   }
 
   /* ---------- 출력 ---------- */
-  /* 크롬이 `size: 79mm auto`를 무시하므로, 영수증 실제 높이(72mm 폭 기준)를 mm로 재서
-     페이지를 `79mm x 내용높이`로 고정한다. 한 장에 딱 맞고 빈 꼬리도 남지 않는다. */
+  /* 크롬이 `size: 79mm auto`를 무시하므로, 영수증 실제 높이(70mm 폭 기준)를 mm로 재서
+     페이지를 `80mm x 내용높이`로 고정한다. 한 장에 딱 맞고 빈 꼬리도 남지 않는다. */
   function applyPage() {
     var el = document.getElementById('receipt');
     if (!el) { return; }
     var mm = el.getBoundingClientRect().height / (96 / 25.4);
     var h = Math.max(40, Math.ceil(mm) + 4); // 상단 1mm 여백 + 아래 여유 3mm
     var st = document.getElementById('print-page');
-    // 인쇄 여백은 0mm(상단 빈 여백 없음), 영수증은 페이지 안에서 margin:0 auto로 가운데 정렬
+    // 인쇄 여백은 0mm(상단 빈 여백 없음), 좌우 위치는 @media print의 .receipt margin-left가 담당
     if (st) { st.textContent = '@page { size: 80mm ' + h + 'mm; margin: 0mm; }'; }
   }
 
@@ -684,6 +757,8 @@
   });
 
   $('addTodo').addEventListener('click', function () { addTodo(); });
+  $('offMinus').addEventListener('click', function () { stepOffset(-1); });
+  $('offPlus').addEventListener('click', function () { stepOffset(1); });
   $('btnPrint').addEventListener('click', doPrint);
 
   /* ---------- 시작 ---------- */
