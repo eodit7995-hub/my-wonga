@@ -282,8 +282,8 @@
   /* ============ 인쇄: 79mm 감열지 ============ */
   /* 기준값. 크롬·웨일은 `79mm auto`를 해석하지 못해 아래 #print-page 규칙이 실제로 쓰입니다. */
   @page {
-    size: 79mm auto;
-    margin: 2mm 3mm;
+    size: 80mm auto;
+    margin: 0;
   }
 
   @media print {
@@ -320,8 +320,10 @@
     }
     .receipt {
       width: 72mm;
-      margin: 0 !important;
-      padding: 0 !important;
+      max-width: 100%;
+      margin: 0 auto !important;   /* 79~80mm 용지 안에서 가로 정중앙 */
+      padding: 1mm 0 0 !important; /* 상단 1mm만 두고 위쪽 빈 여백 제거 */
+      box-sizing: border-box;
       background: #ffffff !important;
       color: #000000 !important;
       break-inside: avoid;
@@ -643,9 +645,10 @@
     var el = document.getElementById('receipt');
     if (!el) { return; }
     var mm = el.getBoundingClientRect().height / (96 / 25.4);
-    var h = Math.max(40, Math.ceil(mm) + 6); // 상하 여백 2mm씩 + 여유 2mm
+    var h = Math.max(40, Math.ceil(mm) + 4); // 상단 1mm 여백 + 아래 여유 3mm
     var st = document.getElementById('print-page');
-    if (st) { st.textContent = '@page { size: 79mm ' + h + 'mm; margin: 2mm 3mm; }'; }
+    // 인쇄 여백은 0mm(상단 빈 여백 없음), 영수증은 페이지 안에서 margin:0 auto로 가운데 정렬
+    if (st) { st.textContent = '@page { size: 80mm ' + h + 'mm; margin: 0mm; }'; }
   }
 
   function stamp() {
