@@ -218,17 +218,11 @@
     .paper .receipt { transform: translateX(var(--print-offset-x, 4mm)); }
   }
 
-  .receipt .store {
+  .receipt .sub {
     text-align: center;
     font-size: 1.22em;
     font-weight: 800;
     letter-spacing: .02em;
-    margin-bottom: 1.5mm;
-  }
-  .receipt .sub {
-    text-align: center;
-    font-size: 1em;
-    font-weight: 700;
     margin-bottom: 2mm;
   }
   .receipt .rule {
@@ -397,15 +391,15 @@
     </label>
 
     <label class="fld">
-      <span>오늘 날씨</span>
-      <input type="text" id="f-weather" autocomplete="off">
+      <span>오늘 날씨 (비우면 인쇄에서 빠집니다)</span>
+      <input type="text" id="f-weather" autocomplete="off" placeholder="예: 맑음 5~12℃ / 미세먼지 좋음">
     </label>
 
     <div class="group">
-      <div class="glabel">전날 마감</div>
-      <input type="text" id="f-summary" autocomplete="off" placeholder="총 59건 · 2,522,000원">
-      <input type="text" id="f-baek" autocomplete="off" placeholder="백년 51건 2,180,900원">
-      <input type="text" id="f-des" autocomplete="off" placeholder="디에스 8건 341,100원">
+      <div class="glabel">전날 마감 (3줄 모두 비우면 인쇄에서 빠집니다)</div>
+      <input type="text" id="f-summary" autocomplete="off" placeholder="예: 총 00건 · 000,000원">
+      <input type="text" id="f-baek" autocomplete="off" placeholder="예: 매장A 00건 000,000원">
+      <input type="text" id="f-des" autocomplete="off" placeholder="예: 매장B 00건 000,000원">
     </div>
 
     <div class="group">
@@ -449,21 +443,22 @@
   <section class="preview">
     <div class="paper">
       <article class="receipt" id="receipt">
-        <div class="store">백년식당 · 디에스 안산</div>
-        <div class="sub" id="r-subtitle">2026-12-16 (수) 데일리 브리핑</div>
+        <div class="sub" id="r-subtitle">2026-12-16 (수) 오늘의 브리핑</div>
 
         <div class="rule dashed"></div>
 
-        <div class="line" id="r-weather">안산 오늘 날씨: 이슬비→오후 비 5~6℃ / 미세먼지 좋음</div>
+        <div id="r-weather-wrap">
+          <div class="line" id="r-weather"></div>
+          <div class="rule"></div>
+        </div>
 
-        <div class="rule"></div>
-
-        <div class="lbl" id="r-dlabel">■ 전날 마감 (12/15 화)</div>
-        <div class="big" id="r-summary">총 59건 · 2,522,000원</div>
-        <div class="ind" id="r-baek">백년 51건 2,180,900원</div>
-        <div class="ind" id="r-des">디에스 8건 341,100원</div>
-
-        <div class="rule"></div>
+        <div id="r-summary-wrap">
+          <div class="lbl" id="r-dlabel">■ 전날 마감 (12/15 화)</div>
+          <div class="big" id="r-summary"></div>
+          <div class="ind" id="r-baek"></div>
+          <div class="ind" id="r-des"></div>
+          <div class="rule"></div>
+        </div>
 
         <div class="lbl">□ 오늘 체크리스트</div>
         <div id="r-todos"></div>
@@ -490,7 +485,7 @@
 (function () {
   'use strict';
 
-  var STORE_KEY = 'baeknyeon-receipt-79mm-v1';
+  var STORE_KEY = 'receipt-briefing-79mm-v2';
   var WEEK = ['일', '월', '화', '수', '목', '금', '토'];
   var OFF_MIN = -2, OFF_MAX = 5, OFF_DEFAULT = 4;   /* 인쇄 좌우 보정 범위(mm, 오른쪽 +) */
 
@@ -503,18 +498,17 @@
   var yest = new Date(today.getTime() - 86400000);
 
   var DEFAULTS = {
-    subtitle: ymd(today) + ' (' + week(today) + ') 데일리 브리핑',
-    weather: '안산 오늘 날씨: 이슬비→오후 비 5~6℃ / 미세먼지 좋음',
-    summary: '총 59건 · 2,522,000원',
-    baek: '백년 51건 2,180,900원',
-    des: '디에스 8건 341,100원',
+    subtitle: ymd(today) + ' (' + week(today) + ') 오늘의 브리핑',
+    weather: '',
+    summary: '',
+    baek: '',
+    des: '',
     memo: '',
     size: 'normal',
     offsetX: OFF_DEFAULT,
     todos: [
-      { text: '쿠팡이츠 정산 점검 전 출금 확인 (23:30~)', done: false },
-      { text: '발주고 장바구니 확인 (알4·순살20·아구6)', done: false },
-      { text: '식봄·쿠팡 입고 품목 검수', done: false }
+      { text: '오픈 전 홀/주방 점검', done: false },
+      { text: '재료 및 비품 재고 확인', done: false }
     ]
   };
 
@@ -645,22 +639,32 @@
   function renderReceipt() {
     $('r-subtitle').textContent = state.subtitle || '';
 
-    // 날씨 줄: "... / 미세먼지 좋음" 구분에서 줄을 나눠 감열지에서 깔끔하게
+    // 날씨 줄: 비어 있으면 구분선까지 통째로 숨김. "... / 미세먼지 좋음" 구분에서 줄을 나눠 감열지에서 깔끔하게
+    var weatherTxt = String(state.weather || '').trim();
     var wEl = $('r-weather');
     wEl.textContent = '';
-    String(state.weather || '').split(' / ').forEach(function (seg, i) {
-      var d = document.createElement('div');
-      d.className = 'wline';
-      d.textContent = (i === 0 ? '' : '/ ') + seg;
-      wEl.appendChild(d);
-    });
+    if (weatherTxt) {
+      weatherTxt.split(' / ').forEach(function (seg, i) {
+        var d = document.createElement('div');
+        d.className = 'wline';
+        d.textContent = (i === 0 ? '' : '/ ') + seg;
+        wEl.appendChild(d);
+      });
+    }
+    $('r-weather-wrap').style.display = weatherTxt ? '' : 'none';
 
+    // 전날 마감: 3줄 모두 비어 있으면 섹션(구분선 포함) 자체를 숨김
+    var sumTxt = String(state.summary || '').trim();
+    var baekTxt = String(state.baek || '').trim();
+    var desTxt = String(state.des || '').trim();
     $('r-dlabel').textContent = '■ 전날 마감 (' + md(yest) + ' ' + week(yest) + ')';
     $('r-summary').textContent = state.summary || '';
     $('r-baek').textContent = state.baek || '';
     $('r-des').textContent = state.des || '';
-    $('r-baek').style.display = state.baek.trim() ? '' : 'none';
-    $('r-des').style.display = state.des.trim() ? '' : 'none';
+    $('r-summary').style.display = sumTxt ? '' : 'none';
+    $('r-baek').style.display = baekTxt ? '' : 'none';
+    $('r-des').style.display = desTxt ? '' : 'none';
+    $('r-summary-wrap').style.display = (sumTxt || baekTxt || desTxt) ? '' : 'none';
 
     var box = $('r-todos');
     box.innerHTML = '';
